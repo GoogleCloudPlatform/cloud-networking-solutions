@@ -118,6 +118,9 @@ jobs:
       matrix:
         dir:
           - "demos/agent-gateway/src/income-verification-api"
+          - "demos/gemini-enterprise-sre-governance/src/pay-gw-prod"
+          - "demos/gemini-enterprise-sre-governance/src/payment-gateway-ops-mcp"
+          - "demos/gemini-enterprise-sre-governance/src/sre-change-mgmt-mcp"
           - "demos/agent-gateway/src/legacy-dms"
           - "demos/agent-gateway/src/corporate-email"
           - "demos/agent-gateway/src/mortgage-agent"
