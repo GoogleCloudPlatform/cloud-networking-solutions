@@ -51,6 +51,7 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: 'stable'
+          cache: false
 
       - name: Install goimports
         run: |
@@ -145,6 +146,9 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: "${{ matrix.dir }}/pyproject.toml"
+
+      - name: Install legacy tzdata
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tzdata-legacy
 
       - name: Set up Python
         run: uv python install 3.12
