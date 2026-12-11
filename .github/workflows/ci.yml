@@ -21,21 +21,25 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions: {}
+
 jobs:
   lint-and-precommit:
     name: Lint & Pre-commit
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.14'
 
       - name: Set up pre-commit Cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/pre-commit
           key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
@@ -44,9 +48,10 @@ jobs:
         run: pip install pre-commit
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: 'stable'
+          cache: false
 
       - name: Install goimports
         run: |
@@ -54,17 +59,17 @@ jobs:
           echo "$(go env GOPATH)/bin" >> $GITHUB_PATH
 
       - name: Setup TFLint
-        uses: terraform-linters/setup-tflint@v6
+        uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6
         with:
           tflint_version: latest
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v4
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
         with:
           terraform_version: "1.15.5"
 
       - name: Run Hadolint Dockerfile Linter
-        uses: hadolint/hadolint-action@v3.5.0
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
           recursive: true
 
@@ -83,6 +88,8 @@ jobs:
   go-tests:
     name: Go Tests
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -91,10 +98,10 @@ jobs:
           - "demos/service-extensions-gke-gateway/src/dlp-ext-proc"
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: 'stable'
           cache: true
@@ -113,11 +120,16 @@ jobs:
   python-tests:
     name: Python Tests
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
         dir:
           - "demos/agent-gateway/src/income-verification-api"
+          - "demos/gemini-enterprise-sre-governance/src/pay-gw-prod"
+          - "demos/gemini-enterprise-sre-governance/src/payment-gateway-ops-mcp"
+          - "demos/gemini-enterprise-sre-governance/src/sre-change-mgmt-mcp"
           - "demos/agent-gateway/src/legacy-dms"
           - "demos/agent-gateway/src/corporate-email"
           - "demos/agent-gateway/src/mortgage-agent"
@@ -127,13 +139,16 @@ jobs:
           - "demos/service-extensions-gke-gateway/src/mortgage-agent"
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           enable-cache: true
           cache-dependency-glob: "${{ matrix.dir }}/pyproject.toml"
+
+      - name: Install legacy tzdata
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tzdata-legacy
 
       - name: Set up Python
         run: uv python install 3.12

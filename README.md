@@ -24,6 +24,7 @@ Contains smaller, focused demonstrations of specific networking features or inte
 
 *   **[Service Extensions GKE Gateway](demos/service-extensions-gke-gateway)**: Shows how to use Service Extensions with GKE Gateway to customize traffic management.
 *   **[Agent Gateway](demos/agent-gateway)**: Demonstrates secure cross-cloud agentic deployments with an ADK agent on Agent Runtime, MCP servers behind an internal Gateway, PSC connectivity, and Model Armor guardrails.
+*   **[Gemini Enterprise SRE Governance](demos/gemini-enterprise-sre-governance)**: Demonstrates end-to-end AI Agent Governance with Gemini Enterprise, Gemini Admin Console (GAC), Agent Gateway, Agent Registry Skills, Model Armor, and Cloud Run BYO MCP servers during a simulated SEV-1 outage.
 
 ## [Codelabs](codelabs)
 
