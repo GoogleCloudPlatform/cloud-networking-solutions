@@ -8,13 +8,13 @@ This demo illustrates end-to-end **AI Agent Governance** with **Gemini Enterpris
 | :--- | :--- | :--- | :--- |
 | **Ingress Safety** | Model Armor (`us` / `eu`) | `INSPECT_AND_BLOCK` | Blocks synthetic SSN (`219-09-9999`) before reaching the LLM and logs `MATCH_FOUND` in Cloud Logging |
 | **Read-Only Grounding** | Google Drive (`active_incidents_sla.csv`) | **On** (User ACLs) | OAuth pass-through under signed-in user permissions with zero data duplication |
-| **Controlled Writes** | Slack + Payment Gateway Ops MCP | **Ask** (HITL) | Disables Auto-Guardian via platform UAP Rule 7; requires human click on **Deny \| Allow** |
-| **Zero-Trust Hard Block** | SRE Change Management & Freeze MCP | **Block** (`HTTP 403`) | Read tools succeed; `override_change_freeze` and `close_compliance_ticket` blocked at Agent Gateway via UAP Rule 8 |
+| **Controlled Writes** | Slack + Payment Gateway Ops MCP | **Ask** (HITL) | Requires explicit human confirmation (**Deny \| Allow**) before executing write actions |
+| **Zero-Trust Hard Block** | SRE Change Management & Freeze MCP | **Block** (`HTTP 403`) | Read tools succeed; `override_change_freeze` and `close_compliance_ticket` are blocked by Gemini Admin Console connector policy |
 
 ## Architecture & Packaging Philosophy
 
 - **Parameterized `gcloud` Deployment (`scripts/`):** `scripts/deploy_services.sh` enables required Cloud Run/Build/IAM APIs, provisions the `payment-ops-mcp-sa` service account (`roles/run.developer`), deploys the 3 Cloud Run services (`pay-gw-prod` with a 50/50 healthy/canary traffic split, `payment-gateway-ops-mcp`, and `sre-change-mgmt-mcp`), and prints the two `/mcp` endpoint URLs. No project IDs or project numbers are hardcoded anywhere.
-- **No-Code Gemini Admin Console Setup ([`docs/gac-setup-guide.md`](docs/gac-setup-guide.md)):** All 1P connector enablement (Google Drive, Slack), BYO MCP server onboarding, Skill `.zip` upload (`sev1-sla-triage`), and per-tool `Allow / Allow if safe / Ask / Block` policies are configured directly in **Gemini Admin Console (`https://gemini.admin.google.com`)** with zero custom UAP `DENY` rules.
+- **No-Code Gemini Admin Console Setup ([`docs/gac-setup-guide.md`](docs/gac-setup-guide.md)):** All 1P connector enablement (Google Drive, Slack), BYO MCP server onboarding, Skill `.zip` upload (`sev1-sla-triage`), and per-tool `Allow / Allow if safe / Ask / Block` policies are configured directly in **Gemini Admin Console (`https://gemini.admin.google.com`)** with no custom IAM or Cloud Console policy rules required.
 - **Model Armor via Cloud Console (or Optional API Script):** Model Armor template creation and binding to your Gemini Enterprise app are configured in **Google Cloud Console** (documented in [`docs/gac-setup-guide.md`](docs/gac-setup-guide.md#google-cloud-console-model-armor-template--binding)), with an optional parameterized REST script ([`scripts/bind_model_armor.sh`](scripts/bind_model_armor.sh)).
 
 ## Prerequisites

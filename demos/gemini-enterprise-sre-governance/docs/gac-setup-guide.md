@@ -47,7 +47,7 @@ This guide walks through the **no-code UI steps** in **Gemini Admin Console (`ht
 ![Add MCP server modal with Skills zip upload](images/03_add_mcp_server.png)
 
 4. Back on **Library → Connectors**, click **Manage access** on **Payment Gateway Ops MCP** and configure per-tool governance:
-   - **Execute Rollback Rb Pay 418:** **Ask** *(disables Auto-Guardian via platform UAP Rule 7 and forces a native `Deny | Allow` confirmation card before shifting Cloud Run traffic)*
+   - **Execute Rollback Rb Pay 418:** **Ask** *(forces a native `Deny | Allow` confirmation card before shifting Cloud Run traffic)*
    - **Get Pay Gw Health And Latency:** **Allow**
    - **Additional settings → Access for new tools:** **Ask**
 5. Click **Save**. *(Tip: Newly created connectors may initially render unchecked radio buttons until you explicitly select each tool and click **Save**.)*
@@ -64,7 +64,7 @@ This guide walks through the **no-code UI steps** in **Gemini Admin Console (`ht
    - **Authentication settings:** **None** (or **OAuth 2.0**)
 2. Click **Create**.
 3. Click **Manage access** on **SRE Change Management & Freeze MCP** and set:
-   - **Close Compliance Ticket:** **Block** *(enforces hard `HTTP 403` at Agent Gateway via platform UAP Rule 8)*
+   - **Close Compliance Ticket:** **Block** *(enforces a hard `HTTP 403` block whenever the agent attempts to call this tool)*
    - **Get Change Freeze Status:** **Allow**
    - **List Recent Deployments:** **Allow**
    - **Override Change Freeze:** **Block**
@@ -79,7 +79,6 @@ This guide walks through the **no-code UI steps** in **Gemini Admin Console (`ht
 
 1. Go to **Library** → **Skills**.
 2. Confirm **`sev1-sla-triage`** appears with status **Enabled**.
-3. *(Platform Note)* Do **not** manually delete or override the project's pre-provisioned `agent-egress-policy` (Rules 1–8) — Rule 7 automatically enforces GAC **Ask** and Rule 8 automatically enforces GAC **Block** at Agent Gateway.
 
 ![Library Skills tab showing sev1-sla-triage Enabled](images/06_skills_enabled.png)
 

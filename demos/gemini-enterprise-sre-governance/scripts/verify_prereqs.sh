@@ -43,6 +43,3 @@ else
 	echo "  WARN  Model Armor template ${TEMPLATE_ID} not found in ${TEMPLATE_LOCATION}."
 	echo "        Create it in Cloud Console -> Security -> Model Armor before running Scene 2a."
 fi
-
-echo "Checking platform Unified Access Policy (agent-egress-policy)..."
-gcloud iam access-policies list --project="${PROJECT_ID}" --location=global --format="value(name)"
