@@ -115,7 +115,7 @@ def parse_googleapis_txt(file_path):
 
     return categories
 
-def derive_resource_name(hostname, location, region_prefix=None):
+def derive_resource_name(hostname, location, region_prefix=None, is_global_variant=False):
     """Derives the standardized registry resource name for a given hostname and registry location."""
     name = hostname
     if name.endswith(".googleapis.com"):
@@ -124,8 +124,11 @@ def derive_resource_name(hostname, location, region_prefix=None):
 
     # Align service_id with regional gateway discovery expected lookup ID
     if location != "global" and region_prefix:
-        # Prepend region prefix if not already present
-        if not name.startswith(f"{region_prefix}-"):
+        # Disambiguate cross-registered global endpoints (e.g. aiplatform.googleapis.com)
+        # so they do not collide with regional variants ({region}-aiplatform.googleapis.com).
+        if is_global_variant and not name.startswith(f"{region_prefix}-"):
+            name = f"{region_prefix}-global-{name}"
+        elif not name.startswith(f"{region_prefix}-"):
             name = f"{region_prefix}-{name}"
 
     # Apply Smart Suffixing if the final name is too short (< 6 characters)
@@ -225,8 +228,8 @@ def main():
     # This automatically de-duplicates collisions where global and regional variants derive to the same ID.
     endpoints_map = {}
 
-    def add_endpoint(hostname, loc):
-        res_name = derive_resource_name(hostname, loc, args.region)
+    def add_endpoint(hostname, loc, is_global_variant=False):
+        res_name = derive_resource_name(hostname, loc, args.region, is_global_variant=is_global_variant)
         key = (res_name, loc)
         if key in endpoints_map:
             # If collision occurs, regionalized hostname is more specific, so overwrite/prefer it
@@ -256,9 +259,9 @@ def main():
 
         if args.region and args.region.lower() != "none":
             r_loc = args.region
-            add_endpoint(base, r_loc)
+            add_endpoint(base, r_loc, is_global_variant=True)
             if args.mtls_endpoints == "include":
-                add_endpoint(base.replace(".googleapis.com", ".mtls.googleapis.com"), r_loc)
+                add_endpoint(base.replace(".googleapis.com", ".mtls.googleapis.com"), r_loc, is_global_variant=True)
 
             # Regional variants ({region}-{service}) -> Register in regional registry ONLY
             reg_host = f"{r_loc}-{base}"
@@ -275,9 +278,9 @@ def main():
 
         if args.region and args.region.lower() != "none":
             r_loc = args.region
-            add_endpoint(base, r_loc)
+            add_endpoint(base, r_loc, is_global_variant=True)
             if args.mtls_endpoints == "include":
-                add_endpoint(base.replace(".googleapis.com", ".mtls.googleapis.com"), r_loc)
+                add_endpoint(base.replace(".googleapis.com", ".mtls.googleapis.com"), r_loc, is_global_variant=True)
 
             # Regional variants ({region}-{service}) -> Register in regional registry ONLY
             reg_host = f"{r_loc}-{base}"
