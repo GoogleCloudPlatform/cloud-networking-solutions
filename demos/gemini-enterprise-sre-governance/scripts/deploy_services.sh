@@ -42,15 +42,30 @@ if ! gcloud iam service-accounts describe "${PAYMENT_OPS_SA}" --project="${PROJE
 	SA_CREATED=true
 fi
 
-gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
+if [ "${SA_CREATED}" = "true" ]; then
+	echo "    Waiting 10s for IAM service account propagation..."
+	sleep 10
+fi
+
+ATTEMPT=1
+MAX_ATTEMPTS=6
+until gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
 	--member="serviceAccount:${PAYMENT_OPS_SA}" \
 	--role="roles/run.developer" \
-	--quiet >/dev/null
-
-if [ "${SA_CREATED}" = "true" ]; then
-	echo "    Waiting 15s for IAM service account propagation..."
-	sleep 15
-fi
+	--condition=None \
+	--quiet >/dev/null 2>&1; do
+	if [ "${ATTEMPT}" -ge "${MAX_ATTEMPTS}" ]; then
+		gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
+			--member="serviceAccount:${PAYMENT_OPS_SA}" \
+			--role="roles/run.developer" \
+			--condition=None \
+			--quiet >/dev/null
+		break
+	fi
+	echo "    Service account still propagating to IAM; retrying in 10s (${ATTEMPT}/${MAX_ATTEMPTS})..."
+	sleep 10
+	ATTEMPT=$((ATTEMPT + 1))
+done
 
 echo "3/6 Deploying golden healthy revision of pay-gw-prod..."
 if gcloud run revisions describe pay-gw-prod-healthy \

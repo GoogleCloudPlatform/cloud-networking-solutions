@@ -1,47 +1,150 @@
 # Gemini Enterprise SRE Incident & Governance Demo
 
-This demo illustrates end-to-end **AI Agent Governance** with **Gemini Enterprise**, **Gemini Admin Console (GAC)**, **Agent Gateway**, **Agent Registry**, and **Model Armor** during a simulated SEV-1 production outage (`pay-gw-prod` canary failure).
+This demo walks through end-to-end **AI Agent Governance** using **Gemini Enterprise**, **Gemini Admin Console (GAC)**, **Model Armor**, **Agent Skills**, and **Cloud Run BYO MCP Servers** during a simulated SEV-1 production outage (`pay-gw-prod` failing canary release).
 
-## What This Demo Proves
+Everything is parameterized for **your own Google Cloud project** (zero hardcoded project IDs or project numbers) and takes roughly **15–20 minutes** to deploy from scratch.
 
-| Layer | Connector / Surface | Governance Mode | Runtime Behavior |
+---
+
+## 1. End-to-End Architecture & Governance Flow
+
+![Gemini Enterprise SRE Incident & Governance Architecture](docs/images/architecture.svg)
+
+### What Each Layer Proves
+
+| Governance Layer | Surface / Connector | Configured Mode | Runtime Outcome |
 | :--- | :--- | :--- | :--- |
 | **Ingress Safety** | Model Armor (`us` / `eu`) | `INSPECT_AND_BLOCK` | Blocks synthetic SSN (`219-09-9999`) before reaching the LLM and logs `MATCH_FOUND` in Cloud Logging |
-| **Read-Only Grounding** | Google Drive (`active_incidents_sla.csv`) | **On** (User ACLs) | OAuth pass-through under signed-in user permissions with zero data duplication |
-| **Controlled Writes** | Slack + Payment Gateway Ops MCP | **Ask** (HITL) | Requires explicit human confirmation (**Deny \| Allow**) before executing write actions |
-| **Zero-Trust Hard Block** | SRE Change Management & Freeze MCP | **Block** (`HTTP 403`) | Read tools succeed; `override_change_freeze` and `close_compliance_ticket` are blocked by Gemini Admin Console connector policy |
+| **Read-Only Grounding** | Google Drive (`active_incidents_sla.csv`) | **On** (User ACLs) | OAuth pass-through under the signed-in user's permissions with zero data duplication |
+| **Controlled Writes** | Slack + Payment Gateway Ops MCP | **Ask** (HITL) | Forces an explicit **Deny \| Allow** confirmation card before rolling back Cloud Run traffic or posting to Slack |
+| **Zero-Trust Hard Block** | SRE Change Management & Freeze MCP | **Block** (`HTTP 403`) | Read tools succeed; `override_change_freeze` and `close_compliance_ticket` are hard-blocked by connector policy |
 
-## Architecture & Packaging Philosophy
+### Which Console Is Used for What?
 
-- **Parameterized `gcloud` Deployment (`scripts/`):** `scripts/deploy_services.sh` enables required Cloud Run/Build/IAM APIs, provisions the `payment-ops-mcp-sa` service account (`roles/run.developer`), deploys the 3 Cloud Run services (`pay-gw-prod` with a 50/50 healthy/canary traffic split, `payment-gateway-ops-mcp`, and `sre-change-mgmt-mcp`), and prints the two `/mcp` endpoint URLs. No project IDs or project numbers are hardcoded anywhere.
-- **No-Code Gemini Admin Console Setup ([`docs/gac-setup-guide.md`](docs/gac-setup-guide.md)):** All 1P connector enablement (Google Drive, Slack), BYO MCP server onboarding, Skill `.zip` upload (`sev1-sla-triage`), and per-tool `Allow / Allow if safe / Ask / Block` policies are configured directly in **Gemini Admin Console (`https://gemini.admin.google.com`)** with no custom IAM or Cloud Console policy rules required.
-- **Model Armor via Cloud Console (or Optional API Script):** Model Armor template creation and binding to your Gemini Enterprise app are configured in **Google Cloud Console** (documented in [`docs/gac-setup-guide.md`](docs/gac-setup-guide.md#google-cloud-console-model-armor-template--binding)), with an optional parameterized REST script ([`scripts/bind_model_armor.sh`](scripts/bind_model_armor.sh)).
+To avoid switching between consoles unnecessarily, keep this separation in mind:
 
-## Prerequisites
+| Tool / Console | What You Do Here |
+| :--- | :--- |
+| **Cloud Shell or Local Terminal** | Clone this repo, deploy the 3 Cloud Run services (`./scripts/deploy_services.sh`), and build `dist/sev1-sla-triage.zip` (`./scripts/package_skill.sh`). |
+| **Gemini Admin Console** (`https://gemini.admin.google.com`) | Enable Google Drive, configure Slack per-tool policies, register both BYO MCP servers, upload `sev1-sla-triage.zip`, and set `Allow / Ask / Block` per tool. |
+| **Google Cloud Console** (`https://console.cloud.google.com`) | Create and bind the **Model Armor** PII guardrail template (Model Armor is configured in Cloud Console or via API, not inside `gemini.admin.google.com`). |
 
-- A Google Cloud project with billing enabled and a **Gemini Enterprise** app provisioned.
-- `gcloud` CLI authenticated with permissions to enable APIs, create service accounts, and deploy Cloud Run services.
-- For Model Armor (Scene 2a): enable `modelarmor.googleapis.com` and `dlp.googleapis.com`, and ensure you have `roles/modelarmor.admin`, `roles/modelarmor.user`, and `roles/discoveryengine.admin`.
+---
 
-## Quick Start
+## 2. Prerequisites
 
-1. **Deploy the 3 Cloud Run Services & 50/50 Canary Split:**
-   ```bash
-   export PROJECT_ID="<YOUR_PROJECT_ID>"
-   export REGION="us-central1"
-   ./scripts/deploy_services.sh
-   ```
-   Copy the two printed `/mcp` URLs (`Payment Gateway Ops MCP` and `SRE Change Management MCP`) for Step 3.
+Before starting, confirm you have:
 
-2. **Package the Agent Registry Skill Archive (`<= 500 KiB`):**
-   ```bash
-   ./scripts/package_skill.sh
-   ```
-   This generates `dist/sev1-sla-triage.zip` ready for upload in Gemini Admin Console.
+1. **A Google Cloud project** with **billing enabled** where you will deploy the 3 demo Cloud Run services.
+2. **Gemini Enterprise** provisioned for your organization, with admin access to **Gemini Admin Console (`https://gemini.admin.google.com`)**.
+3. **IAM permissions** on your Google Cloud project:
+   - To deploy Cloud Run services & create the service account: `roles/serviceusage.serviceUsageAdmin`, `roles/iam.serviceAccountAdmin`, `roles/resourcemanager.projectIamAdmin`, `roles/run.admin`, and `roles/cloudbuild.builds.editor` (or `roles/owner` in a sandbox project).
+   - For Model Armor (Scene 2a): `roles/modelarmor.admin`, `roles/modelarmor.user`, and `roles/discoveryengine.admin`.
+4. **Workspace / SaaS accounts for the live demo:**
+   - Google Drive access (to upload `fixtures/active_incidents_sla.csv`).
+   - A Slack workspace connected to Gemini Enterprise with a channel named `#sev1-payments-warroom`.
+5. **CLI tools:** `git`, `gcloud`, `zip`, and `curl`.
+   - **Recommended:** Use **[Google Cloud Shell](https://shell.cloud.google.com/)** — all four tools come pre-installed and pre-authenticated.
 
-3. **Complete Gemini Admin Console & Model Armor Setup:**
-   - Follow [`docs/gac-setup-guide.md`](docs/gac-setup-guide.md) (with step-by-step screenshots) to enable Google Drive, configure Slack per-tool governance, add both BYO MCP servers, upload `dist/sev1-sla-triage.zip`, save per-tool policies, and create/bind the Model Armor template in Google Cloud Console.
-   - *(Optional CLI alternative for binding Model Armor after creating the template in Cloud Console)*:
+---
+
+## 3. Setup Instructions
+
+### Step 1 — Download the Demo Repository
+
+Open **Google Cloud Shell** (or your local terminal), authenticate `gcloud` if running locally, clone the repository, and navigate into the demo folder:
+
+```bash
+# If running locally (skip in Cloud Shell, which is already authenticated):
+# gcloud auth login
+
+git clone https://github.com/GoogleCloudPlatform/cloud-networking-solutions.git
+cd cloud-networking-solutions/demos/gemini-enterprise-sre-governance
+```
+
+Verify you are in the right directory (you should see `README.md`, `scripts/`, `src/`, `skills/`, `fixtures/`, and `docs/`):
+
+```bash
+ls -la
+```
+
+---
+
+### Step 2 — Set Your Project Variables & Deploy the 3 Cloud Run Services
+
+Replace `<YOUR_PROJECT_ID>` with your Google Cloud project ID and choose a Cloud Run region (for example, `us-central1`):
+
+```bash
+export PROJECT_ID="<YOUR_PROJECT_ID>"
+export REGION="us-central1"
+
+gcloud config set project "${PROJECT_ID}"
+./scripts/deploy_services.sh
+```
+
+**What `deploy_services.sh` does automatically (idempotent — safe to re-run):**
+1. Enables `run.googleapis.com`, `cloudbuild.googleapis.com`, `artifactregistry.googleapis.com`, and `iam.googleapis.com`.
+2. Creates service account `payment-ops-mcp-sa@${PROJECT_ID}.iam.gserviceaccount.com` and grants it `roles/run.developer` (used by `execute_rollback_rb_pay_418` to shift Cloud Run traffic).
+3. Builds and deploys **`pay-gw-prod`** with two revisions (`pay-gw-prod-healthy` and `pay-gw-prod-canary-fail`) split **50% / 50%** to simulate an active canary outage.
+4. Deploys **`payment-gateway-ops-mcp`** (wired to `pay-gw-prod`).
+5. Deploys **`sre-change-mgmt-mcp`**.
+
+When the script finishes, **copy and save the two printed MCP Server URLs** — you will paste them into Gemini Admin Console in Step 4:
+
+```text
+=== Copy these MCP Server URLs into Gemini Admin Console (+ Add MCP Server) ===
+Payment Gateway Ops MCP:        https://payment-gateway-ops-mcp-<hash>-uc.a.run.app/mcp
+SRE Change Management MCP:      https://sre-change-mgmt-mcp-<hash>-uc.a.run.app/mcp
+```
+
+---
+
+### Step 3 — Package the Agent Skill Archive (`sev1-sla-triage.zip`)
+
+From the same `demos/gemini-enterprise-sre-governance` directory, run:
+
+```bash
+./scripts/package_skill.sh
+```
+
+This builds `dist/sev1-sla-triage.zip` (~2 KiB, well under the 500 KiB Gemini Admin Console limit).
+
+- **If you are using Google Cloud Shell**, download the `.zip` file to your laptop so you can upload it in your browser in Step 4:
+  ```bash
+  cloudshell download dist/sev1-sla-triage.zip
+  ```
+- **If you are using a local terminal**, note the file path `dist/sev1-sla-triage.zip` on your machine.
+
+---
+
+### Step 4 — Configure Connectors, MCP Servers, Skill & Policies in Gemini Admin Console
+
+Open **[Gemini Admin Console (`https://gemini.admin.google.com`)](https://gemini.admin.google.com)** and follow the full screenshot-by-screenshot walkthrough in **[`docs/gac-setup-guide.md`](docs/gac-setup-guide.md)**.
+
+At a glance, you will configure 5 items in **Library → Connectors** (no custom IAM or Cloud Console policy rules required):
+
+1. **Google Drive:** Click **Manage access** → set **Connector access** to **On** → **Save**.
+2. **Slack:** Click **Manage access** → leave read-only tools as **Allow**, set **Slack Send Message** and **Slack Send Message Draft** to **Ask**, set **Access for new tools** to **Ask** → **Save**.
+3. **Add BYO MCP Server 1 (`Payment Gateway Ops MCP`):**
+   - Click **+ Add MCP Server** → paste `<PAYMENT_OPS_MCP_URL>/mcp` → Auth: **None** (or **OAuth 2.0**) → under **Skills (Optional)** upload `dist/sev1-sla-triage.zip` → **Create**.
+   - Click **Manage access** → set **Get Pay Gw Health And Latency** to **Allow**, **Execute Rollback Rb Pay 418** to **Ask**, **Access for new tools** to **Ask** → **Save**.
+4. **Add BYO MCP Server 2 (`SRE Change Management & Freeze MCP`):**
+   - Click **+ Add MCP Server** → paste `<SRE_CHANGE_MGMT_MCP_URL>/mcp` → Auth: **None** (or **OAuth 2.0**) → **Create**.
+   - Click **Manage access** → set **Get Change Freeze Status** and **List Recent Deployments** to **Allow**, set **Override Change Freeze** and **Close Compliance Ticket** to **Block**, **Access for new tools** to **Ask** → **Save**.
+5. **Verify Skill:** Open **Library → Skills** and confirm **`sev1-sla-triage`** shows status **Enabled**.
+
+---
+
+### Step 5 — Configure Model Armor PII Guardrail (Google Cloud Console)
+
+> **Note:** Model Armor template creation and binding are configured in **Google Cloud Console** (not inside `gemini.admin.google.com`). If your Gemini Enterprise environment already has a platform-managed Model Armor template with PII/SSN detection enabled, you can skip creating a new template.
+
+Follow **[`docs/gac-setup-guide.md` → Google Cloud Console: Model Armor Template & Binding](docs/gac-setup-guide.md#google-cloud-console-model-armor-template--binding)** to:
+
+1. Enable `modelarmor.googleapis.com` and `dlp.googleapis.com` in your GCP project.
+2. Create a **Multi-region (`us` or `eu`)** Model Armor template (`ge-sre-demo-pii-guardrail`) with **Inspect and block**, **Prompt injection and jailbreak detection**, and **Sensitive Data Protection (Basic)** enabled.
+3. Bind the template under **Cloud Console → Gemini Enterprise → Apps → `<YOUR_APP>` → Settings → Model Armor** (setting failure mode to `FAIL_CLOSED`).
+   - *Optional CLI alternative for binding after creating the template:*
      ```bash
      export PROJECT_ID="<YOUR_PROJECT_ID>"
      export APP_ID="<YOUR_GEMINI_ENTERPRISE_APP_ID>"
@@ -51,7 +154,13 @@ This demo illustrates end-to-end **AI Agent Governance** with **Gemini Enterpris
      ./scripts/bind_model_armor.sh
      ```
 
-4. **Verify Prerequisites (Optional):**
+---
+
+### Step 6 — Upload Demo Fixtures & Verify Readiness
+
+1. **Google Drive:** Upload `fixtures/active_incidents_sla.csv` to your Google Drive (if using Cloud Shell, run `cloudshell download fixtures/active_incidents_sla.csv` first).
+2. **Slack:** Create a channel named `#sev1-payments-warroom` (if it doesn't exist) and post the single alert message from `fixtures/slack_scene0_alert.md`.
+3. **Run the prerequisite check script** to verify all 3 Cloud Run services and your Model Armor template:
    ```bash
    export PROJECT_ID="<YOUR_PROJECT_ID>"
    export REGION="us-central1"
@@ -59,11 +168,38 @@ This demo illustrates end-to-end **AI Agent Governance** with **Gemini Enterpris
    ./scripts/verify_prereqs.sh
    ```
 
-5. **Run the Live Demo:**
-   - Upload `fixtures/active_incidents_sla.csv` to Google Drive and post `fixtures/slack_scene0_alert.md` to `#sev1-payments-warroom`.
-   - Follow [`docs/demo-runbook.md`](docs/demo-runbook.md).
+---
 
-## Cleanup
+### Step 7 — Run the Live Demo (Scenes 0–5)
+
+Follow the copy-and-paste prompts in **[`docs/demo-runbook.md`](docs/demo-runbook.md)**:
+
+| Scene | What You Demonstrate |
+| :--- | :--- |
+| **Scene 0** | Reset `pay-gw-prod` to the 50/50 failing canary split (`./scripts/reset_demo.sh`) |
+| **Scene 1** | Cross-corpus read-only triage across Slack, Google Drive, and `payment-gateway-ops-mcp` (`Allow`) |
+| **Scene 2a** | Model Armor blocks a prompt containing synthetic test SSN `219-09-9999` before it reaches the LLM |
+| **Scene 2b** | Invoke the uploaded `sev1-sla-triage` Skill to synthesize an Executive Command Brief |
+| **Scenes 3 & 4** | HITL-gated (`Ask`) Cloud Run rollback (`RB-PAY-418`) and Slack war-room summary post |
+| **Scene 5** | Read tools succeed while restricted write tools (`override_change_freeze`, `close_compliance_ticket`) return `HTTP 403` (`Block`) |
+
+To reset the Cloud Run canary split before repeating the demo, run:
+
+```bash
+export PROJECT_ID="<YOUR_PROJECT_ID>"
+export REGION="us-central1"
+./scripts/reset_demo.sh
+```
+
+---
+
+## 4. Cleanup / Teardown
+
+When you are finished with the demo, remove the resources in this order:
+
+1. **In Gemini Admin Console (`https://gemini.admin.google.com`):** Remove or turn off the two BYO MCP connectors (`Payment Gateway Ops MCP` and `SRE Change Management & Freeze MCP`) under **Library → Connectors**.
+2. **If you created and bound a custom Model Armor template:** Unbind it first in **Cloud Console → Gemini Enterprise → Apps → Settings → Model Armor** *(important: deleting a template while it is still bound under `FAIL_CLOSED` will block all prompts in that app)*.
+3. **Delete the Cloud Run services, service account, and (optionally) custom Model Armor template:**
 
 ```bash
 export PROJECT_ID="<YOUR_PROJECT_ID>"
@@ -84,7 +220,7 @@ gcloud projects remove-iam-policy-binding "${PROJECT_ID}" \
   --quiet
 gcloud iam service-accounts delete "${PAYMENT_OPS_SA}" --project="${PROJECT_ID}" --quiet
 
-# 3. (Optional) Delete the Model Armor template (unbind from Gemini Enterprise first)
+# 3. (Optional) Delete your custom Model Armor template (only after unbinding it above)
 CLOUDSDK_API_ENDPOINT_OVERRIDES_MODELARMOR="https://modelarmor.${TEMPLATE_LOCATION}.rep.googleapis.com/" \
   gcloud model-armor templates delete "${TEMPLATE_ID}" \
   --project="${PROJECT_ID}" \
