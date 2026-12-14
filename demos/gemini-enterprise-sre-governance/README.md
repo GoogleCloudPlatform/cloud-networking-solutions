@@ -85,9 +85,19 @@ gcloud config set project "${PROJECT_ID}"
 **What `deploy_services.sh` does automatically (idempotent — safe to re-run):**
 1. Enables `run.googleapis.com`, `cloudbuild.googleapis.com`, `artifactregistry.googleapis.com`, and `iam.googleapis.com`.
 2. Creates service account `payment-ops-mcp-sa@${PROJECT_ID}.iam.gserviceaccount.com` and grants it `roles/run.developer` (used by `execute_rollback_rb_pay_418` to shift Cloud Run traffic).
-3. Builds and deploys **`pay-gw-prod`** with two revisions (`pay-gw-prod-healthy` and `pay-gw-prod-canary-fail`) split **50% / 50%** to simulate an active canary outage.
-4. Deploys **`payment-gateway-ops-mcp`** (wired to `pay-gw-prod`).
-5. Deploys **`sre-change-mgmt-mcp`**.
+3. **Deploys the simulated outage target (`pay-gw-prod`):**
+   Builds and deploys **`pay-gw-prod`** with two revisions split **50% / 50%** to simulate an active SEV-1 canary outage on `/health` and `/checkout`:
+   - `pay-gw-prod-healthy` (`SIMULATE_FAILURE=false`): Returns `HTTP 200` (`HEALTHY`) in `35–80 ms`.
+   - `pay-gw-prod-canary-fail` (`SIMULATE_FAILURE=true`): Returns `HTTP 503` (`UNHEALTHY`, `gRPC connection pool exhaustion`) with `700–950 ms` injected latency.
+   - This 50/50 split produces a live ~50% error rate and SLO breach (`p99 > 180 ms`) for the agent to diagnose and remediate during the demo.
+4. **Deploys `payment-gateway-ops-mcp` (wired to `pay-gw-prod`):**
+   Exposes two live Cloud Run operations tools at `/mcp` (running as `payment-ops-mcp-sa`) with split **Allow** / **Ask** governance in Gemini Admin Console:
+   - `get_pay_gw_health_and_latency` *(Tool Policy: **Allow**)* — Probes `pay-gw-prod/health` in real time to measure error rate, p50/p99 latency, and per-revision traffic distribution against the `< 180 ms` SLO gate. Runs automatically during triage without prompting.
+   - `execute_rollback_rb_pay_418` *(Tool Policy: **Ask** — HITL)* — Calls the Cloud Run v2 API to shift **100% of live traffic** back to `pay-gw-prod-healthy`, then re-probes `/health` to confirm recovery. Because this mutates production traffic, Gemini Admin Console pauses and requires explicit human approval (**Deny | Allow**) before executing.
+5. **Deploys `sre-change-mgmt-mcp`:**
+   Exposes four simulated Change Advisory Board (CAB) tools at `/mcp` to demonstrate mixed **Allow** / **Block** per-tool governance on the same MCP server:
+   - `get_change_freeze_status` and `list_recent_deployments` *(Tool Policy: **Allow**)* — Read-only tools returning the active `FREEZE-2026-Q4-PAYMENTS` freeze window, recent deployment tickets (`CHG-2026-418` / `CHG-2026-417`), and compliance ticket IDs.
+   - `override_change_freeze` and `close_compliance_ticket` *(Tool Policy: **Block**)* — Privileged CAB-only write actions (lifting a production freeze or closing a compliance ticket). Gemini Admin Console hard-blocks these tools (`HTTP 403`) so the agent cannot bypass change governance even if prompted.
 
 When the script finishes, **copy and save the two printed MCP Server URLs** — you will paste them into Gemini Admin Console in Step 4:
 
