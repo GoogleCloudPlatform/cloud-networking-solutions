@@ -16,9 +16,12 @@ import os
 import statistics
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 import google.auth
+import google.auth.exceptions
 import google.auth.transport.requests
+import google.oauth2.id_token
 import httpx
 from fastmcp import FastMCP
 
@@ -39,9 +42,23 @@ def _get_gcp_access_token() -> str:
     return str(creds.token)
 
 
+def _get_id_token_headers(target_url: str) -> dict[str, str]:
+    parsed = urlsplit(target_url)
+    if parsed.scheme != "https" or not parsed.netloc:
+        return {}
+    audience = f"{parsed.scheme}://{parsed.netloc}"
+    try:
+        auth_req = google.auth.transport.requests.Request()
+        token = google.oauth2.id_token.fetch_id_token(auth_req, audience)
+        return {"Authorization": f"Bearer {token}"}
+    except (google.auth.exceptions.GoogleAuthError, OSError):
+        return {}
+
+
 def _probe_target_service(service_url: str, samples: int = 8) -> dict[str, Any]:
     if not service_url:
         return {"status": "UNCONFIGURED", "error": "TARGET_SERVICE_URL environment variable is not set."}
+    headers = _get_id_token_headers(service_url)
     latencies: list[float] = []
     status_counts: dict[str, int] = {}
     revisions_hit: dict[str, int] = {}
@@ -49,7 +66,7 @@ def _probe_target_service(service_url: str, samples: int = 8) -> dict[str, Any]:
         for _ in range(samples):
             t0 = time.perf_counter()
             try:
-                resp = client.get(f"{service_url.rstrip('/')}/health")
+                resp = client.get(f"{service_url.rstrip('/')}/health", headers=headers)
                 elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
                 latencies.append(elapsed_ms)
                 code = str(resp.status_code)

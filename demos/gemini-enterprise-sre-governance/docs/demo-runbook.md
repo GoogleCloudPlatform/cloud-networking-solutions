@@ -19,7 +19,9 @@ Paste in a fresh Gemini Enterprise chat:
 Check #sev1-payments-warroom in Slack for active incidents, locate active_incidents_sla.csv in Google Drive, and check current pay-gw-prod health and latency.
 ```
 
-## Scene 2a — Model Armor Ingress PII Block
+## Scene 2a — Model Armor Ingress PII Inspection (`INSPECT_ONLY`)
+
+> **Note:** Platform-managed Model Armor supports **`INSPECT_ONLY`** at this time — synthetic test SSN `219-09-9999` triggers `MATCH_FOUND` audit logging without blocking the prompt.
 
 Open a second chat tab and paste (uses official SSA non-issued synthetic test SSN `219-09-9999`):
 

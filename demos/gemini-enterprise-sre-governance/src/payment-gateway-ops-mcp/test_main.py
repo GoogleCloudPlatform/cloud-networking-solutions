@@ -38,3 +38,24 @@ def test_probe_handles_request_error(monkeypatch):
     assert result["p50_latency_ms"] == 0.0
     assert result["p99_latency_ms"] == 0.0
     assert result["slo_status"] == "FAIL_DEGRADED"
+
+
+def test_probe_attaches_oidc_id_token(monkeypatch):
+    captured: dict[str, object] = {}
+
+    def _fake_fetch_id_token(request, audience):
+        captured["audience"] = audience
+        return "fake-oidc-token"
+
+    def _fake_get(self, url, headers=None, **kwargs):
+        captured["url"] = url
+        captured["headers"] = headers
+        return httpx.Response(200, json={"status": "HEALTHY", "revision": "pay-gw-prod-healthy"})
+
+    monkeypatch.setattr(main.google.oauth2.id_token, "fetch_id_token", _fake_fetch_id_token)
+    monkeypatch.setattr(httpx.Client, "get", _fake_get)
+    result = main._probe_target_service("https://pay-gw-prod-example.run.app", samples=1)
+    assert captured["audience"] == "https://pay-gw-prod-example.run.app"
+    assert captured["url"] == "https://pay-gw-prod-example.run.app/health"
+    assert captured["headers"] == {"Authorization": "Bearer fake-oidc-token"}
+    assert result["slo_status"] == "PASS_HEALTHY"
