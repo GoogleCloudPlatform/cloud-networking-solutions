@@ -1,0 +1,83 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+kind: source
+name: crm-db
+type: sqlite
+database: /app/packs/crm/data.db
+---
+kind: tool
+name: list_accounts
+type: sqlite-sql
+source: crm-db
+description: Lists all customer accounts in the CRM catalog (no contact PII).
+statement: SELECT id, name, region, tier, status, arr_usd, owner FROM accounts ORDER BY id;
+---
+kind: tool
+name: get_account
+type: sqlite-sql
+source: crm-db
+description: Retrieves a single customer account by account ID (for example ACCT-1001).
+parameters:
+  - name: account_id
+    type: string
+    description: Account ID to retrieve (for example ACCT-1001).
+statement: SELECT id, name, region, tier, status, arr_usd, owner FROM accounts WHERE id = ?;
+---
+kind: tool
+name: search_accounts
+type: sqlite-sql
+source: crm-db
+description: Searches customer accounts by region (east, west, emea).
+parameters:
+  - name: region
+    type: string
+    description: Region to filter by (east, west, emea).
+statement: SELECT id, name, region, tier, status, arr_usd, owner FROM accounts WHERE region = ? ORDER BY id;
+---
+kind: tool
+name: update_account_status
+type: sqlite-sql
+source: crm-db
+description: Updates the status of a customer account (active, pending, suspended).
+parameters:
+  - name: status
+    type: string
+    description: New account status (active, pending, suspended).
+  - name: account_id
+    type: string
+    description: Account ID to update (for example ACCT-1001).
+statement: UPDATE accounts SET status = ? WHERE id = ?;
+---
+kind: tool
+name: delete_account
+type: sqlite-sql
+source: crm-db
+description: Deletes a customer account by account ID.
+parameters:
+  - name: account_id
+    type: string
+    description: Account ID to delete (for example ACCT-3011).
+statement: DELETE FROM accounts WHERE id = ?;
+---
+kind: tool
+name: get_account_contact
+type: sqlite-sql
+source: crm-db
+description: Retrieves synthetic contact details (email, phone, billing reference) for an account ID.
+parameters:
+  - name: account_id
+    type: string
+    description: Account ID whose contact record to retrieve (for example ACCT-1001).
+statement: SELECT account_id, contact_name, email, phone, billing_ref FROM contacts WHERE account_id = ?;
