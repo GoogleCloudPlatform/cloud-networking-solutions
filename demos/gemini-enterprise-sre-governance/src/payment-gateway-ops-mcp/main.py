@@ -16,15 +16,18 @@ import os
 import statistics
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 import google.auth
+import google.auth.exceptions
 import google.auth.transport.requests
+import google.oauth2.id_token
 import httpx
 from fastmcp import FastMCP
 
 mcp = FastMCP("Payment Gateway Ops MCP")
 
-PROJECT_ID = os.getenv("GCP_PROJECT_ID", "<YOUR_PROJECT_ID>")
+PROJECT_ID = os.getenv("GCP_PROJECT_ID", "").strip()
 REGION = os.getenv("GCP_REGION", "us-central1")
 SERVICE_NAME = os.getenv("TARGET_SERVICE_NAME", "pay-gw-prod")
 TARGET_SERVICE_URL = os.getenv("TARGET_SERVICE_URL", "")
@@ -39,31 +42,52 @@ def _get_gcp_access_token() -> str:
     return str(creds.token)
 
 
+def _get_id_token_headers(target_url: str) -> dict[str, str]:
+    parsed = urlsplit(target_url)
+    if parsed.scheme != "https" or not parsed.netloc:
+        return {}
+    audience = f"{parsed.scheme}://{parsed.netloc}"
+    try:
+        auth_req = google.auth.transport.requests.Request()
+        token = google.oauth2.id_token.fetch_id_token(auth_req, audience)
+        return {"Authorization": f"Bearer {token}"}
+    except (google.auth.exceptions.GoogleAuthError, OSError):
+        return {}
+
+
 def _probe_target_service(service_url: str, samples: int = 8) -> dict[str, Any]:
     if not service_url:
         return {"status": "UNCONFIGURED", "error": "TARGET_SERVICE_URL environment variable is not set."}
+    headers = _get_id_token_headers(service_url)
     latencies: list[float] = []
     status_counts: dict[str, int] = {}
     revisions_hit: dict[str, int] = {}
     with httpx.Client(timeout=5.0) as client:
         for _ in range(samples):
             t0 = time.perf_counter()
-            resp = client.get(f"{service_url.rstrip('/')}/health")
-            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-            latencies.append(elapsed_ms)
-            code = str(resp.status_code)
-            status_counts[code] = status_counts.get(code, 0) + 1
-            rev = (
-                resp.json().get("revision", "unknown")
-                if resp.headers.get("content-type", "").startswith("application/json")
-                else "unknown"
-            )
-            revisions_hit[rev] = revisions_hit.get(rev, 0) + 1
+            try:
+                resp = client.get(f"{service_url.rstrip('/')}/health", headers=headers)
+                elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+                latencies.append(elapsed_ms)
+                code = str(resp.status_code)
+                status_counts[code] = status_counts.get(code, 0) + 1
+                rev = "unknown"
+                if resp.headers.get("content-type", "").startswith("application/json"):
+                    try:
+                        payload = resp.json()
+                        if isinstance(payload, dict):
+                            rev = str(payload.get("revision", "unknown"))
+                    except ValueError:
+                        pass
+                revisions_hit[rev] = revisions_hit.get(rev, 0) + 1
+            except httpx.RequestError:
+                status_counts["error"] = status_counts.get("error", 0) + 1
+                revisions_hit["unknown"] = revisions_hit.get("unknown", 0) + 1
 
     errors = sum(v for k, v in status_counts.items() if not k.startswith("2"))
     error_rate_pct = round((errors / samples) * 100.0, 1)
-    p50 = round(statistics.median(latencies), 1)
-    p99 = round(max(latencies), 1)
+    p50 = round(statistics.median(latencies), 1) if latencies else 0.0
+    p99 = round(max(latencies), 1) if latencies else 0.0
     return {
         "service": SERVICE_NAME,
         "region": REGION,
@@ -101,6 +125,11 @@ def execute_rollback_rb_pay_418(approval_token: str, target_revision: str = "") 
         return {
             "status": "REJECTED",
             "reason": "Invalid or missing HITL approval token. No production traffic was modified.",
+        }
+    if not PROJECT_ID or PROJECT_ID == "<YOUR_PROJECT_ID>":
+        return {
+            "status": "UNCONFIGURED",
+            "error": "GCP_PROJECT_ID environment variable must be set to a valid Google Cloud Project ID.",
         }
     revision = target_revision.strip() or GOLDEN_REVISION
     url = (
