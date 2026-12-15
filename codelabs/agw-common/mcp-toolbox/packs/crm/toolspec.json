@@ -1,0 +1,110 @@
+{
+  "tools": [
+    {
+      "name": "list_accounts",
+      "description": "Lists all customer accounts in the CRM catalog (no contact PII).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "get_account",
+      "description": "Retrieves a single customer account by account ID (for example ACCT-1001).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "description": "Account ID to retrieve (for example ACCT-1001)."
+          }
+        },
+        "required": ["account_id"]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "search_accounts",
+      "description": "Searches customer accounts by region (east, west, emea).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "region": {
+            "type": "string",
+            "description": "Region to filter by (east, west, emea)."
+          }
+        },
+        "required": ["region"]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "update_account_status",
+      "description": "Updates the status of a customer account (active, pending, suspended).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "New account status (active, pending, suspended)."
+          },
+          "account_id": {
+            "type": "string",
+            "description": "Account ID to update (for example ACCT-1001)."
+          }
+        },
+        "required": ["status", "account_id"]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "delete_account",
+      "description": "Deletes a customer account by account ID.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "description": "Account ID to delete (for example ACCT-3011)."
+          }
+        },
+        "required": ["account_id"]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "get_account_contact",
+      "description": "Retrieves synthetic contact details (email, phone, billing reference) for an account ID.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "description": "Account ID whose contact record to retrieve (for example ACCT-1001)."
+          }
+        },
+        "required": ["account_id"]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+kind: source
+name: finance-db
+type: sqlite
+database: /app/packs/finance/data.db
+---
+kind: tool
+name: list_reports
+type: sqlite-sql
+source: finance-db
+description: Lists all financial reports in the catalog (no auditor contact PII).
+statement: SELECT id, title, fiscal_period, department, status, amount_usd FROM reports ORDER BY id;
+---
+kind: tool
+name: get_report
+type: sqlite-sql
+source: finance-db
+description: Retrieves a single financial report by report ID (for example RPT-1001).
+parameters:
+  - name: report_id
+    type: string
+    description: Report ID to retrieve (for example RPT-1001).
+statement: SELECT id, title, fiscal_period, department, status, amount_usd FROM reports WHERE id = ?;
+---
+kind: tool
+name: search_reports
+type: sqlite-sql
+source: finance-db
+description: Searches financial reports by department (cloud-ops, sales, security, treasury).
+parameters:
+  - name: department
+    type: string
+    description: Department to filter by (cloud-ops, sales, security, treasury).
+statement: SELECT id, title, fiscal_period, department, status, amount_usd FROM reports WHERE department = ? ORDER BY id;
+---
+kind: tool
+name: update_report_status
+type: sqlite-sql
+source: finance-db
+description: Updates the status of a financial report (draft, in-review, approved, archived).
+parameters:
+  - name: status
+    type: string
+    description: New report status (draft, in-review, approved, archived).
+  - name: report_id
+    type: string
+    description: Report ID to update (for example RPT-1001).
+statement: UPDATE reports SET status = ? WHERE id = ?;
+---
+kind: tool
+name: delete_report
+type: sqlite-sql
+source: finance-db
+description: Deletes a financial report by report ID.
+parameters:
+  - name: report_id
+    type: string
+    description: Report ID to delete (for example RPT-3002).
+statement: DELETE FROM reports WHERE id = ?;
+---
+kind: tool
+name: get_report_sensitive
+type: sqlite-sql
+source: finance-db
+description: Retrieves restricted audit notes and synthetic auditor contact details for a report ID.
+parameters:
+  - name: report_id
+    type: string
+    description: Report ID whose audit note to retrieve (for example RPT-1001).
+statement: SELECT report_id, auditor_name, auditor_email, auditor_phone, finding_summary FROM audit_notes WHERE report_id = ?;

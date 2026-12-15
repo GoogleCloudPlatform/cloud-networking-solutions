@@ -1,0 +1,110 @@
+{
+  "tools": [
+    {
+      "name": "list_reports",
+      "description": "Lists all financial reports in the catalog (no auditor contact PII).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "get_report",
+      "description": "Retrieves a single financial report by report ID (for example RPT-1001).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "report_id": {
+            "type": "string",
+            "description": "Report ID to retrieve (for example RPT-1001)."
+          }
+        },
+        "required": ["report_id"]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "search_reports",
+      "description": "Searches financial reports by department (cloud-ops, sales, security, treasury).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "department": {
+            "type": "string",
+            "description": "Department to filter by (cloud-ops, sales, security, treasury)."
+          }
+        },
+        "required": ["department"]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "update_report_status",
+      "description": "Updates the status of a financial report (draft, in-review, approved, archived).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "New report status (draft, in-review, approved, archived)."
+          },
+          "report_id": {
+            "type": "string",
+            "description": "Report ID to update (for example RPT-1001)."
+          }
+        },
+        "required": ["status", "report_id"]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "delete_report",
+      "description": "Deletes a financial report by report ID.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "report_id": {
+            "type": "string",
+            "description": "Report ID to delete (for example RPT-3002)."
+          }
+        },
+        "required": ["report_id"]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "get_report_sensitive",
+      "description": "Retrieves restricted audit notes and synthetic auditor contact details for a report ID.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "report_id": {
+            "type": "string",
+            "description": "Report ID whose audit note to retrieve (for example RPT-1001)."
+          }
+        },
+        "required": ["report_id"]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    }
+  ]
+}

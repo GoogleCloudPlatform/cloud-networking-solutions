@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.env
+.DS_Store
+tests/
+deploy_runtime.py
+pyproject.toml
+uv.lock
+deployment_metadata.json
