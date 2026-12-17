@@ -20,22 +20,18 @@ output "on_prem_project_id" {
 }
 
 output "prod_project_ids" {
-  description = "Map of production project roles and names to their project IDs."
+  description = "Map of production project roles to their project IDs."
   value = {
-    host                = module.projects["prod_host"].project_id
-    transit             = module.projects["prod_transit"].project_id
-    "prj-p-net-host"    = module.projects["prod_host"].project_id
-    "prj-p-net-transit" = module.projects["prod_transit"].project_id
+    host    = module.projects["prod_host"].project_id
+    transit = module.projects["prod_transit"].project_id
   }
 }
 
 output "dev_project_ids" {
-  description = "Map of development project roles and names to their project IDs."
+  description = "Map of development project roles to their project IDs."
   value = {
-    host                = module.projects["dev_host"].project_id
-    transit             = module.projects["dev_transit"].project_id
-    "prj-d-net-host"    = module.projects["dev_host"].project_id
-    "prj-d-net-transit" = module.projects["dev_transit"].project_id
+    host    = module.projects["dev_host"].project_id
+    transit = module.projects["dev_transit"].project_id
   }
 }
 
@@ -60,6 +56,6 @@ output "dev_level3_folder_ids" {
 }
 
 output "org_policy_reset_command" {
-  description = "Run this gcloud command to reset compute.restrictVpnPeerIPs on the base folder when deploying with user credentials."
+  description = "Run this gcloud command to reset compute.restrictVpnPeerIPs on the base folder when deploying with user credentials. Append --impersonate-service-account=<SA_EMAIL> when deploying via Service Account impersonation."
   value       = "gcloud org-policies reset compute.restrictVpnPeerIPs --folder=${split("/", module.base_folder.id)[1]}"
 }

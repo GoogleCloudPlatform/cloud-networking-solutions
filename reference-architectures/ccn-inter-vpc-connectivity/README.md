@@ -18,17 +18,17 @@ The networking patterns and foundational hierarchies deployed by this code are b
 
 Before deploying any configuration in this repository, ensure you have the following prerequisites configured:
 
-* **Terraform**: Version 1.5.0 or newer installed locally.
+* **Terraform**: Version 1.9.0 or newer installed locally.
 * **Google Cloud SDK**: `gcloud` CLI installed and authenticated (`gcloud auth application-default login`) or configured with a Service Account.
 * **GCS State Bucket**: A Google Cloud Storage bucket to store your remote Terraform state files (`.tfstate`).
-* **IAM Permissions**: Your authenticated principal must have the following roles granted at the Google Cloud Organization level (or on the top-level folder where the lab is deployed):
+* **IAM Permissions**: Your authenticated principal must have the following roles granted at the Google Cloud **Organization** level (required because the root lab folder and `GCE_FIREWALL` Secure Tag keys are created directly under `organizations/<ORG_ID>`):
   * **Folder Admin** (`roles/resourcemanager.folderAdmin`) – To create and manage the folder hierarchy.
   * **Project Creator** (`roles/resourcemanager.projectCreator`) – To provision foundational and service projects.
   * **Project Deleter** (`roles/resourcemanager.projectDeleter`) – To cleanly destroy projects during lab teardowns.
-  * **Shared VPC Admin** (`roles/compute.xpnAdmin`) – To enable Shared VPC host projects and associate service projects.
+  * **Shared VPC Admin** (`roles/compute.xpnAdmin`) – To enable Shared VPC host projects, associate service projects, and grant subnet-scoped `roles/compute.networkUser` IAM bindings (`compute.subnetworks.setIamPolicy`).
   * **Billing Account User** (`roles/billing.user`) – On your Cloud Billing account to link newly created projects.
   * **Organization Policy Admin** (`roles/orgpolicy.policyAdmin`) – *(Optional)* To relax organization policy constraints (e.g., VPN peer IPs) if enforced by your organization.
-  * **Compute Network Admin / NCC Admin** (`roles/compute.networkAdmin`, `roles/networkconnectivity.admin`) – To manage VPCs, VPNs, global network firewall policies, and NCC resources.
+  * **Compute Network Admin / NCC Admin** (`roles/compute.networkAdmin`, `roles/networkconnectivity.admin`) – To manage VPCs, VPNs, global network firewall policies, and NCC resources (`roles/networkconnectivity.admin` is required only for `examples/ncc`).
   * **Compute Organization Security Policy & Resource Admin** (`roles/compute.orgSecurityPolicyAdmin`, `roles/compute.orgSecurityResourceAdmin`) – To create and attach the folder-level Hierarchical Firewall Policy.
   * **Tag Admin & Tag User** (`roles/resourcemanager.tagAdmin`, `roles/resourcemanager.tagUser`) – To create and bind `GCE_FIREWALL` Secure Tags across firewall policies and workloads.
 
@@ -62,6 +62,7 @@ Regardless of which specific networking pattern (NCC, VPC Peering, etc.) you are
 | **`prj-[prefix]-p-net-transit`** | `fldr-[prefix]-p-shared-infra` | Central Routing Hub | Hosts `vpc-p-transit` and network overlays (such as NCC Hub or Transit routing). |
 | **`prj-[prefix]-p-svc-app-01`** | `fldr-[prefix]-p-application` | Service Project | Attached to `prj-[prefix]-p-net-host` Shared VPC to host Application 1 workloads. |
 | **`prj-[prefix]-p-svc-app-02`** | `fldr-[prefix]-p-application` | Service Project | Attached to `prj-[prefix]-p-net-host` Shared VPC to host Application 2 workloads. |
+| **`prj-[prefix]-p-svc-app-03`** | `fldr-[prefix]-p-application` | Service Project | Attached to `prj-[prefix]-p-net-host` Shared VPC to host Application 3 workloads. |
 | **`prj-[prefix]-d-net-host`** | `fldr-[prefix]-d-shared-infra` | Shared VPC Host | Hosts development shared networks and development Shared VPCs. |
 | **`prj-[prefix]-d-net-transit`** | `fldr-[prefix]-d-shared-infra` | Central Routing Hub | Hosts development central transit networks and routing overlays. |
 
@@ -71,7 +72,7 @@ Regardless of which specific networking pattern (NCC, VPC Peering, etc.) you are
 
 ## Networking Architecture
 
-The base architecture defaults to two regions—**`us-east4`** (primary) and **`us-west1`** (secondary)—configurable via `var.regions`.
+The base architecture defaults to two regions—**`us-east4`** (primary) and **`us-west1`** (secondary)—configurable via `var.regions` in [`modules/networking`](modules/networking) (including optional `primary_short`/`secondary_short` naming slugs; default subnet names/regions, Cloud NAT, VPN routers/gateways/tunnels, and NCC hybrid spokes all follow `var.regions`). When using the minimal `examples/` templates, pass `regions` directly inside the `module "networking"` block in your copied `02-networking/main.tf`.
 
 ![Network Topology](images/network_topology.png)
 
@@ -100,7 +101,7 @@ The base architecture defaults to two regions—**`us-east4`** (primary) and **`
 
 ### 3. Cloud NAT & Outbound Egress
 
-Following Google Cloud best practices, **12 regional Cloud NAT gateways** are deployed on dedicated Cloud Routers (`<vpc_name>-nat-cr-<region>`, separate from the 6 HA VPN BGP Cloud Routers) across `us-east4` and `us-west1` for all 6 VPCs (`vpc-on-prem`, `vpc-p-transit`, `vpc-p-services`, `vpc-p-svpc-app-01`, `vpc-p-svpc-app-02`, and `vpc-p-svpc-app-03`). Each NAT gateway is configured with `ALL_SUBNETWORKS_ALL_IP_RANGES`, `min_ports_per_vm = 4096`, and `ERRORS_ONLY` logging.
+Following Google Cloud best practices, **12 regional Cloud NAT gateways** are deployed on dedicated Cloud Routers (`router-nat-<vpc_name>-<region>`, separate from the 6 HA VPN BGP Cloud Routers) across `us-east4` and `us-west1` for all 6 VPCs (`vpc-on-prem`, `vpc-p-transit`, `vpc-p-services`, `vpc-p-svpc-app-01`, `vpc-p-svpc-app-02`, and `vpc-p-svpc-app-03`). Each NAT gateway is configured with `ALL_SUBNETWORKS_ALL_IP_RANGES`, `min_ports_per_vm = 4096`, and `ERRORS_ONLY` logging.
 
 ### 4. Inter-VPC Connectivity: NCC Hub & Spokes (`enable_ncc`) or VPC Peering (`enable_vpc_peering`)
 
@@ -108,17 +109,17 @@ The base architecture supports two mutually exclusive inter-VPC connectivity pat
 
 * **Option A — Network Connectivity Center (NCC) Hub & Spokes (`var.enable_ncc = true`)**:
   A central **NCC Hub** (`ncc-hub-prod`) is provisioned in `prj-[prefix]-p-net-transit` with a `MESH` preset topology, Private Service Connect propagation enabled (`export_psc = true`), and auto-accept rules for the host and transit projects:
-  * **4 VPC Spokes**: `spoke-p-vpc-transit`, `spoke-p-vpc-app1`, `spoke-p-vpc-app2`, and `spoke-p-vpc-app3`.
-  * **4 Hybrid VPN Spokes**: `spoke-p-hybrid-vpn-onprem-use4`, `spoke-p-hybrid-vpn-onprem-usw1`, `spoke-p-hybrid-vpn-svcs-use4`, and `spoke-p-hybrid-vpn-svcs-usw1` (with `site_to_site_data_transfer = true`).
+  * **4 VPC Spokes**: `spoke-p-vpc-transit`, `spoke-p-vpc-app1`, `spoke-p-vpc-app2`, and `spoke-p-vpc-app3` (`app1`/`app2` set `include_export_ranges = ["ALL_IPV4_RANGES"]` when their PUPI flag is enabled so PUPI subnets are exported alongside private IPv4 ranges).
+  * **4 Hybrid VPN Spokes**: `spoke-p-hybrid-vpn-onprem-use4`, `spoke-p-hybrid-vpn-onprem-usw1`, `spoke-p-hybrid-vpn-svcs-use4`, and `spoke-p-hybrid-vpn-svcs-usw1` (with `site_to_site_data_transfer = true` and `include_import_ranges = ["ALL_IPV4_RANGES"]`).
 * **Option B — Hub-and-Spoke VPC Network Peering (`var.enable_vpc_peering = true`)**:
-  Bidirectional VPC Network Peerings are created in [`vpc-peering.tf`](modules/networking/vpc-peering.tf) between `vpc-p-transit` and the three application VPCs (`vpc-p-svpc-app-01`, `vpc-p-svpc-app-02`, and `vpc-p-svpc-app-03`) with custom route exchange enabled (`export_custom_routes = true` and `import_custom_routes = true`) so HA VPN BGP routes are shared between `vpc-p-transit` and the application VPCs.
+  Bidirectional VPC Network Peerings are created in [`vpc-peering.tf`](modules/networking/vpc-peering.tf) between `vpc-p-transit` and the three application VPCs (`vpc-p-svpc-app-01`, `vpc-p-svpc-app-02`, and `vpc-p-svpc-app-03`) with custom route exchange (`export_custom_routes = true`, `import_custom_routes = true`) and PUPI subnet route exchange (`export_subnet_routes_with_public_ip = true`, `import_subnet_routes_with_public_ip = true`) enabled. The `vpc-p-transit` Cloud Routers switch to `CUSTOM` BGP advertisement mode (`ALL_SUBNETS` plus all peered application VPCs' standard subnets) so `vpc-on-prem` and `vpc-p-services` can reach `app1`–`app3` bidirectionally. Because this mode runs without NCC, `vpc-on-prem` ↔ `vpc-p-services` (between two HA VPNs) and `app1` ↔ `app2` ↔ `app3` (between peered spokes) are **non-transitive**; use `examples/ncc` when those transitive paths are required.
 
 ### 5. Firewall Policies & Secure Tags
 
 The base architecture implements a layered firewall strategy using **Hierarchical Firewall Policies**, **Global Network Firewall Policies**, and **IAM Secure Tags (`GCE_FIREWALL`)**:
 * **Firewall Secure Tags**: Organization-scoped `GCE_FIREWALL` tag keys (`[prefix]-quarantine` and `[prefix]-workload`) providing tag values for `quarantine`, `on-prem-webserver`, `on-prem-client`, `app1-webserver`, `app1-client`, `app2-webserver`, `app2-client`, `app3-webserver`, and `app3-client`.
 * **Hierarchical Firewall Policy (`hfwp-[prefix]-network-lab`)**: Attached to the Level 1 base folder (`fldr-[prefix]-network-lab`) to enforce baseline guardrails across all environments—including immediate ingress/egress quarantine (`500`/`501`), Google Load Balancer and NLB health check/proxy ingress (`1000`/`2000`), IAP SSH/RDP access (`3000`), and Geo-location / Threat Intelligence ingress and egress blocks (`3100`–`3400`).
-* **Per-VPC Global Network Firewall Policies (`gfwp-<vpc_name>`)**: Associated with each of the 6 VPC networks (`vpc-on-prem`, `vpc-p-transit`, `vpc-p-services`, `vpc-p-svpc-app-01`, `vpc-p-svpc-app-02`, and `vpc-p-svpc-app-03`) to govern workload-to-workload traffic using `src_secure_tags` and `target_secure_tags`, proxy-only and PSC NAT subnet ingress, and explicit logged `DENY` catch-all rules (`2000000000`). All 6 VPCs are configured with `network_firewall_policy_enforcement_order = "BEFORE_CLASSIC_FIREWALL"` (customizable per VPC in `local.vpcs`) so Global Network Firewall Policies are evaluated before any Classic VPC Firewall Rules.
+* **Per-VPC Global Network Firewall Policies (`gfwp-<vpc_name>`)**: Associated with each of the 6 VPC networks (`vpc-on-prem`, `vpc-p-transit`, `vpc-p-services`, `vpc-p-svpc-app-01`, `vpc-p-svpc-app-02`, and `vpc-p-svpc-app-03`) to govern workload-to-workload traffic using `src_secure_tags` (for intra-VPC, directly VPC-peered, and NCC VPC-spoke traffic), `src_ip_ranges` (for traffic crossing HA VPN, where `src_secure_tags` do not apply), `target_secure_tags`, proxy-only and PSC NAT subnet ingress, and explicit logged `DENY` catch-all rules (`2000000000`). All 6 VPCs are configured with `network_firewall_policy_enforcement_order = "BEFORE_CLASSIC_FIREWALL"` (customizable per VPC in `local.vpcs`) so Global Network Firewall Policies are evaluated before any Classic VPC Firewall Rules.
 
 ---
 
@@ -134,7 +135,7 @@ In this example, an NCC Hub is deployed inside the central transit project (`prj
 
 The **[VPC Network Peering Example Template](examples/vpc-peering)** demonstrates how to deploy the same foundational hierarchy, VPCs, HA VPNs, and Firewall Policies using **VPC Network Peering** (`enable_vpc_peering = true`) instead of NCC. This design is based on the [Cross-Cloud Network inter-VPC connectivity using VPC Network Peering](https://cloud.google.com/architecture/ccn-distributed-apps-design/ccn-vnp-vpn-ra) reference architecture published in the Google Cloud Architecture Center.
 
-Bidirectional peerings connect `vpc-p-transit` with `vpc-p-svpc-app-01`, `vpc-p-svpc-app-02`, and `vpc-p-svpc-app-03` with custom route import/export enabled so HA VPN BGP routes from `on-prem` and `services` are exchanged with the peered application VPCs.
+Bidirectional peerings connect `vpc-p-transit` with `vpc-p-svpc-app-01`, `vpc-p-svpc-app-02`, and `vpc-p-svpc-app-03` with custom route and PUPI subnet route import/export enabled, plus `CUSTOM` BGP advertisements on the `vpc-p-transit` Cloud Routers so `on-prem` and `services` reach `app1`–`app3` bidirectionally (`on-prem` ↔ `services` and `app1` ↔ `app2` ↔ `app3` remain non-transitive without NCC).
 
 ---
 
@@ -149,8 +150,8 @@ This repository includes the **`deploy-network-lab`** agent skill ([`.agents/ski
 * **Explore / Describe the Architecture**: Prompt *"Describe network lab"* — the agent will explain the repository's two-stage architecture, folder/project hierarchy, VPC and subnet layouts, HA VPNs, and NCC hub-and-spoke topology.
 * **Check Prerequisites**: Prompt *"Check prerequisites"* — the agent will auto-discover or prompt for your GCP Project ID, Organization ID, Billing Account ID, and GCS state bucket, verify all required tools and IAM permissions, and provide copy-pasteable `gcloud` remediation commands if anything is missing.
 * **Deploy the Lab**: Prompt *"Deploy network lab"* — the agent will copy the `examples/ncc` (or `examples/vpc-peering`) template into a dedicated lab folder (e.g., `examples/nwklab`), configure `backend.tf` and `terraform.tfvars`, review and apply Stage 1 (`01-foundation`), reset the `compute.restrictVpnPeerIPs` organization policy on the lab folder, and review and apply Stage 2 (`02-networking`).
-* **Verify Connectivity**: Prompt *"Verify network lab"* — the agent will validate that all 16 HA VPN tunnels are `ESTABLISHED`, all 16 BGP sessions across the 6 VPN Cloud Routers are `Established` and exchanging routes, and all 8 NCC spokes (or all 6 VPC Network Peerings) are `ACTIVE`.
-* **Teardown / Clean Up**: Prompt *"Teardown network lab"* — the agent will scan for and help clean up any teardown blockers (such as standalone VMs, manual firewall rules, or project liens) and destroy `02-networking` and `01-foundation` in reverse order.
+* **Verify Connectivity**: Prompt *"Verify network lab"* — the agent runs Tier 1 control-plane and routing checks across folders, projects, VPCs, subnets, service projects/subnet IAM, all 16 HA VPN tunnels (`ESTABLISHED`), 16 BGP sessions & learned routes, 12 Cloud NATs, NCC spokes (or 6 VPC Network Peerings and incoming peering routes), Secure Tags, and effective HFWP/GFWP firewall policies — plus optional Tier 2 Network Management Connectivity Tests (`--connectivity-tests`, auto-deleted after running).
+* **Teardown / Clean Up**: Prompt *"Teardown network lab"* — the agent checks `deletion_protection = true` and scans for teardown blockers (such as numeric Secure Tag bindings, standalone VMs, manual firewall rules, routes, spokes, or non-host project liens), optionally auto-cleans safe standalone blockers (`--clean`), and destroys `02-networking` and `01-foundation` in reverse order.
 
 ### 2. Manual Deployment
 
@@ -166,3 +167,4 @@ For deeper technical specifications, variable definitions, and step-by-step walk
 * **[Networking Module Documentation (`modules/networking`)](modules/networking/README.md)**: Comprehensive reference tables for subnet IP allocations, CGN/PUPI ranges, Cloud NAT specifications, VPN BGP peering sessions, Firewall Policies, and service project associations.
 * **[NCC Hub & Spoke Example Deployment](examples/ncc/README.md)**: Step-by-step manual deployment instructions, verification commands, and teardown guides for the NCC topology (`enable_ncc = true`).
 * **[VPC Network Peering Example Deployment](examples/vpc-peering/README.md)**: Step-by-step manual deployment instructions, verification commands, and teardown guides for the VPC Peering topology (`enable_vpc_peering = true`).
+* **[Testing Guide (`docs/testing.md`)](docs/testing.md)**: End-to-end testing plan covering static/mocked checks, Tier 1/Tier 2 verification, ephemeral tagged-VM data-plane tests, teardown blocker checks, and custom-region runs.

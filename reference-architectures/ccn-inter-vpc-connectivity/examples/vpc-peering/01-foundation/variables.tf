@@ -12,24 +12,29 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Defining variables for the organization ID and billing account ID
+# Input format validation is enforced in modules/foundation.
 variable "organization_id" {
   description = "The organization ID."
   type        = string
+  nullable    = false
 }
 
 variable "billing_account_id" {
   description = "The ID of the billing account to associate projects with."
   type        = string
+  nullable    = false
 }
 
 variable "prefix" {
   description = "Prefix for folders and projects."
   type        = string
   default     = "peer"
+  nullable    = false
+}
 
-  validation {
-    condition     = can(regex("^[a-z0-9]{1,7}$", var.prefix))
-    error_message = "prefix must be 1 to 7 lowercase alphanumeric characters so generated project IDs stay within the 30-character GCP limit."
-  }
+variable "deletion_protection" {
+  description = "Whether to enable deletion protection on folders and projects."
+  type        = bool
+  default     = false
+  nullable    = false
 }

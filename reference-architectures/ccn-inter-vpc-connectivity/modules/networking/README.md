@@ -6,15 +6,15 @@ It is intended to be applied *after* the [`modules/foundation`](../foundation) c
 
 ## Overview
 
-By default, this module provisions **~224 resources** across `us-east4` (primary) and `us-west1` (secondary):
-*   **2 Service Projects**: `prj-[prefix]-p-svc-app-01` and `prj-[prefix]-p-svc-app-02` attached to the Production Shared VPC Host project (`prj-[prefix]-p-net-host`).
+With default CGN/PUPI subnets enabled, this module provisions **286 resources** when both `enable_ncc` and `enable_vpc_peering` are `false`, **296 resources** with `enable_ncc = true` (`examples/ncc`), or **292 resources** with `enable_vpc_peering = true` (`examples/vpc-peering`), across `us-east4` (primary) and `us-west1` (secondary):
+*   **3 Service Projects**: `prj-[prefix]-p-svc-app-01`, `prj-[prefix]-p-svc-app-02`, and `prj-[prefix]-p-svc-app-03` attached to the Production Shared VPC Host project (`prj-[prefix]-p-net-host`) with subnet-scoped `roles/compute.networkUser` granted on each app's standard subnets.
 *   **6 VPC Networks & 52 Subnets**: `vpc-on-prem`, `vpc-p-transit`, `vpc-p-services`, `vpc-p-svpc-app-01`, `vpc-p-svpc-app-02`, and `vpc-p-svpc-app-03` (28 base/proxy/PSC subnets + 24 CGN and PUPI subnets enabled by default). All 6 VPCs use `GLOBAL` routing mode and `BEFORE_CLASSIC_FIREWALL` policy enforcement order, and all 46 standard VM subnets have **Private Google Access** enabled (`subnet_private_access = "true"`).
-*   **8 HA VPN Gateways, 16 VPN Tunnels, & 6 BGP Cloud Routers**: Full-mesh regional HA VPN connectivity between `vpc-on-prem` ↔ `vpc-p-transit` and `vpc-p-services` ↔ `vpc-p-transit`.
+*   **8 HA VPN Gateways, 16 VPN Tunnels, & 6 BGP Cloud Routers**: Hub-and-spoke regional HA VPN connectivity between `vpc-on-prem` ↔ `vpc-p-transit` and `vpc-p-services` ↔ `vpc-p-transit`.
 *   **12 Cloud NAT Gateways & 12 NAT Cloud Routers**: Dedicated regional egress NAT in `us-east4` and `us-west1` for all 6 VPCs.
 *   **Inter-VPC Connectivity (NCC or VPC Peering)**:
     *   **When `enable_ncc = true` (`examples/ncc`)**: Provisions **1 NCC Hub & 8 Spokes** (`ncc-hub-prod` in `MESH` topology with 4 VPC spokes and 4 Hybrid VPN spokes).
-    *   **When `enable_vpc_peering = true` (`examples/vpc-peering`)**: Provisions **6 VPC Network Peerings** (3 bidirectional hub-and-spoke pairs connecting `vpc-p-transit` ↔ `vpc-p-svpc-app-01`, `vpc-p-svpc-app-02`, and `vpc-p-svpc-app-03` with custom route import/export enabled). *(Note: `enable_ncc` and `enable_vpc_peering` are mutually exclusive and cannot both be `true`.)*
-*   **1 Hierarchical Firewall Policy & 6 Global Network Firewall Policies**: Folder-level Hierarchical Firewall Policy (`hfwp-[prefix]-network-lab`) on `fldr-[prefix]-network-lab` (9 rules) and 1 Global Network Firewall Policy (`gfwp-<vpc_name>`) associated with each of the 6 VPCs (12 rules total), backed by 2 `GCE_FIREWALL` Secure Tag keys (`[prefix]-quarantine` and `[prefix]-workload`) and 9 tag values.
+    *   **When `enable_vpc_peering = true` (`examples/vpc-peering`)**: Provisions **6 VPC Network Peerings** (3 bidirectional hub-and-spoke pairs connecting `vpc-p-transit` ↔ `vpc-p-svpc-app-01`, `vpc-p-svpc-app-02`, and `vpc-p-svpc-app-03` with custom route and PUPI subnet route import/export enabled) plus `CUSTOM` BGP advertisements on the `vpc-p-transit` Cloud Routers (`on-prem` ↔ `services` and `app1` ↔ `app2` ↔ `app3` remain non-transitive without NCC). *(Note: `enable_ncc` and `enable_vpc_peering` are mutually exclusive and cannot both be `true`.)*
+*   **1 Hierarchical Firewall Policy & 6 Global Network Firewall Policies**: Folder-level Hierarchical Firewall Policy (`hfwp-[prefix]-network-lab`) on `fldr-[prefix]-network-lab` (9 rules) and 1 Global Network Firewall Policy (`gfwp-<vpc_name>`) associated with each of the 6 VPCs (13 rules total), backed by 2 `GCE_FIREWALL` Secure Tag keys (`[prefix]-quarantine` and `[prefix]-workload`) and 9 tag values.
 
 *(Note: The `development` folders and projects created in `modules/foundation` are left empty by default as a sandbox for custom lab extensions.)*
 
@@ -23,7 +23,7 @@ By default, this module provisions **~224 resources** across `us-east4` (primary
 Rather than relying on `terraform_remote_state`, this module dynamically discovers the foundational folders and projects created in Stage 1 (`modules/foundation`) using `var.organization_id` and `var.prefix`:
 
 *   **Folders**: Looked up via `google_active_folder` data sources (`fldr-[prefix]-network-lab`, `fldr-[prefix]-production`, `fldr-[prefix]-on-prem`, `fldr-[prefix]-p-application`, and `fldr-[prefix]-p-shared-infra`).
-*   **Projects**: Looked up via `google_projects` data sources filtered by parent folder ID, `labels.environment` (`prod-host`, `prod-transit`, `on-prem`), and `lifecycleState=ACTIVE`.
+*   **Projects**: Looked up via `google_projects` data sources filtered by `parent.type:folder`, parent folder ID, `labels.purpose=network-lab`, `labels.environment` (`prod-host`, `prod-transit`, `on-prem`), and `lifecycleState=ACTIVE`, each guarded by a `postcondition` requiring exactly one matching project.
 
 ### IP Address Allocation & Subnet Naming Conventions (`vpcs.tf` & `variables.tf`)
 
@@ -50,7 +50,7 @@ snet-<vpc>-p-<region>-[address_type]-<role>
 
 *   **`<vpc>`**: Short VPC identifier (`onprem`, `transit`, `services`, `app1`, `app2`, `app3`).
 *   **`p`**: Environment tier (`p` = production).
-*   **`<region>`**: Short region code (`use4` = `us-east4`, `usw1` = `us-west1`).
+*   **`<region>`**: Short region code (defaults to `use4` = `us-east4`, `usw1` = `us-west1`; automatically derived for standard regions such as `usc1`/`euw1` or overridden via `var.regions.primary_short` / `secondary_short`).
 *   **`[address_type]`** *(optional)*: Omitted for standard RFC 1918 subnets; `cgn` for RFC 6598 (`100.64.x.x`) subnets; `pupi` for Privately Used Public IP (`1.2.x.x`) subnets.
 *   **`<role>`**: Defines what resources belong in the subnet:
 
@@ -66,7 +66,7 @@ snet-<vpc>-p-<region>-[address_type]-<role>
 ### On-Prem VPC & Subnets (`vpcs.tf`)
 
 > **VPC & Subnet Defaults (`vpcs.tf`)**:
-> * **Private Google Access**: Automatically set to `"true"` in `module "subnets"` for all standard subnets (`purpose == null`), and `"false"` for `REGIONAL_MANAGED_PROXY` and `PRIVATE_SERVICE_CONNECT` subnets (which do not support Private Google Access in GCP).
+> * **Private Google Access**: Automatically set to `"true"` in `module "subnets"` for all standard subnets (including explicit `purpose = "PRIVATE"`), and `"false"` for `REGIONAL_MANAGED_PROXY`, `GLOBAL_MANAGED_PROXY`, `PRIVATE_SERVICE_CONNECT`, and `PEER_MIGRATION` subnets (which do not support Private Google Access in GCP).
 > * **Firewall Policy Enforcement Order**: Each VPC in `local.vpcs` sets `firewall_policy_enforcement_order = "BEFORE_CLASSIC_FIREWALL"` (can be changed per VPC to `"AFTER_CLASSIC_FIREWALL"`).
 
 **VPC**: `vpc-on-prem` (Project: `prj-[prefix]-on-prem`)
@@ -91,8 +91,9 @@ snet-<vpc>-p-<region>-[address_type]-<role>
 This file creates the application service projects and attaches them to the Production Shared VPC host project:
 
 *   **Projects**:
-    *   `prj-[prefix]-p-svc-app-01`: App 1 Service Project, placed in `fldr-[prefix]-p-application`.
-    *   `prj-[prefix]-p-svc-app-02`: App 2 Service Project, placed in `fldr-[prefix]-p-application`.
+    *   `prj-[prefix]-p-svc-app-01` (key `app1`): App 1 Service Project, placed in `fldr-[prefix]-p-application`, granted subnet-scoped `roles/compute.networkUser` on `vpc-p-svpc-app-01` standard subnets.
+    *   `prj-[prefix]-p-svc-app-02` (key `app2`): App 2 Service Project, placed in `fldr-[prefix]-p-application`, granted subnet-scoped `roles/compute.networkUser` on `vpc-p-svpc-app-02` standard subnets.
+    *   `prj-[prefix]-p-svc-app-03` (key `app3`): App 3 Service Project, placed in `fldr-[prefix]-p-application`, granted subnet-scoped `roles/compute.networkUser` on `vpc-p-svpc-app-03` standard subnets.
 *   **Host Project**: `prj-[prefix]-p-net-host`
 *   **Activated APIs**: `compute.googleapis.com`, `networksecurity.googleapis.com`, `dns.googleapis.com`, `cloudresourcemanager.googleapis.com`
 
@@ -164,16 +165,16 @@ Following Google Cloud best practices, Cloud NAT gateways are provisioned on ded
 
 | VPC Network | Project | NAT Cloud Router Name | NAT Gateway Name | Settings |
 | :--- | :--- | :--- | :--- | :--- |
-| `vpc-on-prem` | `prj-[prefix]-on-prem` | `vpc-on-prem-nat-cr-<region>` | `vpc-on-prem-nat-<region>` | `ALL_SUBNETWORKS_ALL_IP_RANGES`, `min_ports_per_vm = 4096`, `ERRORS_ONLY` logging |
-| `vpc-p-transit` | `prj-[prefix]-p-net-transit` | `vpc-p-transit-nat-cr-<region>` | `vpc-p-transit-nat-<region>` | `ALL_SUBNETWORKS_ALL_IP_RANGES`, `min_ports_per_vm = 4096`, `ERRORS_ONLY` logging |
-| `vpc-p-services` | `prj-[prefix]-p-net-host` | `vpc-p-services-nat-cr-<region>` | `vpc-p-services-nat-<region>` | `ALL_SUBNETWORKS_ALL_IP_RANGES`, `min_ports_per_vm = 4096`, `ERRORS_ONLY` logging |
-| `vpc-p-svpc-app-01` | `prj-[prefix]-p-net-host` | `vpc-p-svpc-app-01-nat-cr-<region>` | `vpc-p-svpc-app-01-nat-<region>` | `ALL_SUBNETWORKS_ALL_IP_RANGES`, `min_ports_per_vm = 4096`, `ERRORS_ONLY` logging |
-| `vpc-p-svpc-app-02` | `prj-[prefix]-p-net-host` | `vpc-p-svpc-app-02-nat-cr-<region>` | `vpc-p-svpc-app-02-nat-<region>` | `ALL_SUBNETWORKS_ALL_IP_RANGES`, `min_ports_per_vm = 4096`, `ERRORS_ONLY` logging |
-| `vpc-p-svpc-app-03` | `prj-[prefix]-p-net-host` | `vpc-p-svpc-app-03-nat-cr-<region>` | `vpc-p-svpc-app-03-nat-<region>` | `ALL_SUBNETWORKS_ALL_IP_RANGES`, `min_ports_per_vm = 4096`, `ERRORS_ONLY` logging |
+| `vpc-on-prem` | `prj-[prefix]-on-prem` | `router-nat-vpc-on-prem-<region>` | `vpc-on-prem-nat-<region>` | `ALL_SUBNETWORKS_ALL_IP_RANGES`, `min_ports_per_vm = 4096`, `ERRORS_ONLY` logging |
+| `vpc-p-transit` | `prj-[prefix]-p-net-transit` | `router-nat-vpc-p-transit-<region>` | `vpc-p-transit-nat-<region>` | `ALL_SUBNETWORKS_ALL_IP_RANGES`, `min_ports_per_vm = 4096`, `ERRORS_ONLY` logging |
+| `vpc-p-services` | `prj-[prefix]-p-net-host` | `router-nat-vpc-p-services-<region>` | `vpc-p-services-nat-<region>` | `ALL_SUBNETWORKS_ALL_IP_RANGES`, `min_ports_per_vm = 4096`, `ERRORS_ONLY` logging |
+| `vpc-p-svpc-app-01` | `prj-[prefix]-p-net-host` | `router-nat-vpc-p-svpc-app-01-<region>` | `vpc-p-svpc-app-01-nat-<region>` | `ALL_SUBNETWORKS_ALL_IP_RANGES`, `min_ports_per_vm = 4096`, `ERRORS_ONLY` logging |
+| `vpc-p-svpc-app-02` | `prj-[prefix]-p-net-host` | `router-nat-vpc-p-svpc-app-02-<region>` | `vpc-p-svpc-app-02-nat-<region>` | `ALL_SUBNETWORKS_ALL_IP_RANGES`, `min_ports_per_vm = 4096`, `ERRORS_ONLY` logging |
+| `vpc-p-svpc-app-03` | `prj-[prefix]-p-net-host` | `router-nat-vpc-p-svpc-app-03-<region>` | `vpc-p-svpc-app-03-nat-<region>` | `ALL_SUBNETWORKS_ALL_IP_RANGES`, `min_ports_per_vm = 4096`, `ERRORS_ONLY` logging |
 
 ### VPNs (`vpn.tf`)
 
-This file sets up redundant HA VPN gateways, tunnels, and BGP sessions between the `on-prem`, `production transit`, and `production services` environments.
+This file sets up redundant HA VPN gateways, tunnels, and BGP sessions between the `on-prem`, `production transit`, and `production services` environments. *(The tables below show the logical tunnel map keys configured in `vpn.tf`; the `vpn_ha` module prefixes `<HA VPN Gateway>-` to the actual GCP tunnel resource name, e.g., `gw-on-prem-use4-tunnel-on-prem-to-transit-use4-if0`.)*
 
 #### 1. On-Prem (`vpc-on-prem`, ASN `65001`) ↔ Production Transit (`vpc-p-transit`, ASN `65002`)
 
@@ -209,20 +210,20 @@ When `var.enable_ncc = true` (`default = false` in the module, `enable_ncc = tru
         *   `spoke-p-hybrid-vpn-svcs-use4`: Connects services VPN tunnels in `us-east4`.
         *   `spoke-p-hybrid-vpn-svcs-usw1`: Connects services VPN tunnels in `us-west1`.
     *   **VPC Spokes**:
-        *   `spoke-p-vpc-transit` (in `prj-[prefix]-p-net-transit`): Connects `vpc-p-transit`.
-        *   `spoke-p-vpc-app1` (in `prj-[prefix]-p-net-host`): Connects `vpc-p-svpc-app-01`.
-        *   `spoke-p-vpc-app2` (in `prj-[prefix]-p-net-host`): Connects `vpc-p-svpc-app-02`.
-        *   `spoke-p-vpc-app3` (in `prj-[prefix]-p-net-host`): Connects `vpc-p-svpc-app-03`.
+        *   `spoke-p-vpc-transit` (in `prj-[prefix]-p-net-transit`): Connects `vpc-p-transit` (`include_export_ranges = ["ALL_PRIVATE_IPV4_RANGES"]`).
+        *   `spoke-p-vpc-app1` (in `prj-[prefix]-p-net-host`): Connects `vpc-p-svpc-app-01` (`ALL_IPV4_RANGES` when `enable_prod_app1_pupi = true`, else `ALL_PRIVATE_IPV4_RANGES`).
+        *   `spoke-p-vpc-app2` (in `prj-[prefix]-p-net-host`): Connects `vpc-p-svpc-app-02` (`ALL_IPV4_RANGES` when `enable_prod_app2_pupi = true`, else `ALL_PRIVATE_IPV4_RANGES`).
+        *   `spoke-p-vpc-app3` (in `prj-[prefix]-p-net-host`): Connects `vpc-p-svpc-app-03` (`include_export_ranges = ["ALL_PRIVATE_IPV4_RANGES"]`).
 
 ### VPC Network Peering (`vpc-peering.tf`)
 
-When `var.enable_vpc_peering = true` and `var.enable_ncc = false` (enforced via variable validation and resource preconditions so both cannot be `true` simultaneously), this file provisions bidirectional hub-and-spoke VPC Network Peerings between `vpc-p-transit` and the application VPCs with custom route exchange (`export_custom_routes = true`, `import_custom_routes = true`) enabled:
+When `var.enable_vpc_peering = true` and `var.enable_ncc = false` (enforced via variable validation so both cannot be `true` simultaneously), this file provisions bidirectional hub-and-spoke VPC Network Peerings between `vpc-p-transit` and the application VPCs with custom route exchange (`export_custom_routes = true`, `import_custom_routes = true`) and PUPI subnet route exchange (`export_subnet_routes_with_public_ip = true`, `import_subnet_routes_with_public_ip = true`) enabled. In `vpn.tf`, `vpc-p-transit`'s Cloud Routers switch to `CUSTOM` advertisement mode (`ALL_SUBNETS` plus each peered application VPC's standard subnets) so `vpc-on-prem` and `vpc-p-services` can reach `app1`–`app3` bidirectionally. Because this mode does not deploy NCC, `vpc-on-prem` ↔ `vpc-p-services` and `app1` ↔ `app2` ↔ `app3` are **non-transitive** (use `enable_ncc = true` when those paths are needed):
 
-| Peering Key | Transit-to-Spoke Peering (`vpc-p-transit`) | Spoke-to-Transit Peering | Spoke VPC Network | Custom Routes (`export` / `import`) |
-| :--- | :--- | :--- | :--- | :--- |
-| `app1` | `peer-p-transit-to-app1` | `peer-p-app1-to-transit` | `vpc-p-svpc-app-01` | `true` / `true` |
-| `app2` | `peer-p-transit-to-app2` | `peer-p-app2-to-transit` | `vpc-p-svpc-app-02` | `true` / `true` |
-| `app3` | `peer-p-transit-to-app3` | `peer-p-app3-to-transit` | `vpc-p-svpc-app-03` | `true` / `true` |
+| Peering Key | Transit-to-Spoke Peering (`vpc-p-transit`) | Spoke-to-Transit Peering | Spoke VPC Network | Custom Routes (`export` / `import`) | Public-IP Subnet Routes (`export` / `import`) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `app1` | `peer-p-transit-to-app1` | `peer-p-app1-to-transit` | `vpc-p-svpc-app-01` | `true` / `true` | `true` / `true` |
+| `app2` | `peer-p-transit-to-app2` | `peer-p-app2-to-transit` | `vpc-p-svpc-app-02` | `true` / `true` | `true` / `true` |
+| `app3` | `peer-p-transit-to-app3` | `peer-p-app3-to-transit` | `vpc-p-svpc-app-03` | `true` / `true` | `true` / `true` |
 
 ### Firewall Policies & Secure Tags (`firewalls.tf`)
 
@@ -259,17 +260,17 @@ Each VPC in `local.vpcs` is associated with its own Global Network Firewall Poli
 
 | Policy Name | VPC Network | Priority | Direction | Target | Source / Destination | Protocol / Port | Action | Logging | Purpose |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `gfwp-vpc-on-prem` | `vpc-on-prem` | **5000** | `INGRESS` | `SecureTag:on-prem-webserver` | Source: `SecureTag:on-prem-client`, `app1-client`, `app2-client`, `app3-client` | `all` | `allow` | `false` | Allow ingress to on-prem webserver from on-prem, app1, app2, and app3 clients. |
+| `gfwp-vpc-on-prem` | `vpc-on-prem` | **5000** | `INGRESS` | `SecureTag:on-prem-webserver` | Source: `SecureTag:on-prem-client` + `app1`/`app2`/`app3` standard CIDRs | `all` | `allow` | `false` | Allow ingress to on-prem webserver from intra-VPC on-prem clients (secure tag) and app1–3 workloads over HA VPN (CIDRs). |
 | `gfwp-vpc-p-transit` | `vpc-p-transit` | **10000** | `INGRESS` | `ALL` | Source: `172.16.0.0/24`, `172.16.2.0/24` | `all` | `allow` | `false` | Allow ingress from regional managed proxy-only subnets. |
 | `gfwp-vpc-p-transit` | `vpc-p-transit` | **20000** | `INGRESS` | `ALL` | Source: `172.16.1.0/24`, `172.16.3.0/24` | `all` | `allow` | `false` | Allow ingress from PSC NAT subnets. |
 | `gfwp-vpc-p-transit` | `vpc-p-transit` | **2000000000** | `INGRESS` | `ALL` | Source: `0.0.0.0/0` | `all` | `deny` | `true` | Explicit DENY ingress rule with logging enabled. |
 | `gfwp-vpc-p-services` | `vpc-p-services` | *(None)* | — | — | — | — | — | — | Associated policy with empty rule set (`{}`). |
-| `gfwp-vpc-p-svpc-app-01` | `vpc-p-svpc-app-01` | **30000** | `INGRESS` | `SecureTag:app1-webserver` | Source: `SecureTag:app1-client`, `app2-client`, `on-prem-client` | `all` | `allow` | `false` | Allow ingress to app1 webserver from app1, app2, and on-prem clients. |
+| `gfwp-vpc-p-svpc-app-01` | `vpc-p-svpc-app-01` | **30000** | `INGRESS` | `SecureTag:app1-webserver` | Source: `SecureTag:app1-client`, `app2-client` + `on-prem` standard CIDRs | `all` | `allow` | `false` | Allow ingress to app1 webserver from app1/app2 clients (secure tags) and on-prem workloads over HA VPN (CIDRs). |
 | `gfwp-vpc-p-svpc-app-01` | `vpc-p-svpc-app-01` | **2000000000** | `INGRESS` | `ALL` | Source: `0.0.0.0/0` | `all` | `deny` | `true` | Explicit DENY ingress rule with logging enabled. |
 | `gfwp-vpc-p-svpc-app-02` | `vpc-p-svpc-app-02` | **60000** | `INGRESS` | `ALL` | Source: `172.17.0.0/24`, `172.17.1.0/24` | `all` | `allow` | `false` | Allow ingress from regional managed proxy-only subnets. |
-| `gfwp-vpc-p-svpc-app-02` | `vpc-p-svpc-app-02` | **70000** | `INGRESS` | `SecureTag:app2-webserver` | Source: `SecureTag:app2-client`, `app1-client`, `on-prem-client` | `all` | `allow` | `false` | Allow ingress to app2 webserver from app2, app1, and on-prem clients. |
+| `gfwp-vpc-p-svpc-app-02` | `vpc-p-svpc-app-02` | **70000** | `INGRESS` | `SecureTag:app2-webserver` | Source: `SecureTag:app2-client`, `app1-client` + `on-prem` standard CIDRs | `all` | `allow` | `false` | Allow ingress to app2 webserver from app2/app1 clients (secure tags) and on-prem workloads over HA VPN (CIDRs). |
 | `gfwp-vpc-p-svpc-app-02` | `vpc-p-svpc-app-02` | **2000000000** | `INGRESS` | `ALL` | Source: `0.0.0.0/0` | `all` | `deny` | `true` | Explicit DENY ingress rule with logging enabled. |
-| `gfwp-vpc-p-svpc-app-03` | `vpc-p-svpc-app-03` | **90000** | `INGRESS` | `SecureTag:app3-webserver` | Source: `SecureTag:app3-client`, `on-prem-client` | `all` | `allow` | `false` | Allow ingress to app3 webserver from intra-VPC app3 and on-prem clients. |
+| `gfwp-vpc-p-svpc-app-03` | `vpc-p-svpc-app-03` | **90000** | `INGRESS` | `SecureTag:app3-webserver` | Source: `SecureTag:app3-client` + `on-prem` standard CIDRs | `all` | `allow` | `false` | Allow ingress to app3 webserver from intra-VPC app3 clients (secure tag) and on-prem workloads over HA VPN (CIDRs). |
 | `gfwp-vpc-p-svpc-app-03` | `vpc-p-svpc-app-03` | **91000** | `EGRESS` | `ALL` | Dest: `local.app3_and_on_prem_cidrs` (`10.14.0.0/24`, `10.14.1.0/24`, and `on-prem` subnets) | `all` | `allow` | `false` | Allow egress within app3 VPC and to on-prem subnets only. |
 | `gfwp-vpc-p-svpc-app-03` | `vpc-p-svpc-app-03` | **92000** | `EGRESS` | `ALL` | Dest: `local.internal_lab_cidrs` | `all` | `deny` | `true` | Isolate app3 in NCC mesh: deny egress to all other internal lab VPCs (`app1`, `app2`, `transit`, `services`) while keeping internet egress open via Cloud NAT. |
 | `gfwp-vpc-p-svpc-app-03` | `vpc-p-svpc-app-03` | **2000000000** | `INGRESS` | `ALL` | Source: `0.0.0.0/0` | `all` | `deny` | `true` | Explicit DENY ingress rule with logging enabled. |
@@ -279,7 +280,7 @@ Each VPC in `local.vpcs` is associated with its own Global Network Firewall Poli
 
 ```hcl
 module "networking" {
-  source = "../../../modules/networking/"
+  source = "../../../modules/networking"
 
   organization_id    = var.organization_id
   billing_account_id = var.billing_account_id
@@ -294,9 +295,9 @@ For complete end-to-end deployment templates (which are copied into `examples/<l
 
 | Name | Version |
 |------|---------|
-| terraform | >= 1.5.0 |
-| google | >= 6.0, < 9.0 |
-| google-beta | >= 6.0, < 9.0 |
+| terraform | >= 1.9.0 |
+| google | >= 7.8, < 9.0 |
+| google-beta | >= 7.8, < 9.0 |
 
 <!-- BEGINNING OF PRE-COMMIT-TERRAFORM DOCS HOOK -->
 ## Inputs
@@ -313,37 +314,45 @@ For complete end-to-end deployment templates (which are copied into `examples/<l
 | enable\_prod\_app2\_cgn | Enable CGN subnets for App 2 VPC. | `bool` | `true` | no |
 | enable\_prod\_app2\_pupi | Enable PUPI subnets for App 2 VPC. | `bool` | `true` | no |
 | enable\_vpc\_peering | Whether to provision VPC Network Peering between the production transit VPC and application VPCs. Cannot be true at the same time as enable\_ncc. | `bool` | `false` | no |
-| on\_prem\_base\_subnets | A list of base subnets for the on-prem VPC. | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>  }))</pre> | <pre>[<br>  {<br>    "subnet_ip": "192.168.0.0/24",<br>    "subnet_name": "snet-onprem-p-use4-client",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "192.168.1.0/24",<br>    "subnet_name": "snet-onprem-p-use4-web",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "192.168.2.0/24",<br>    "subnet_name": "snet-onprem-p-usw1-client",<br>    "subnet_region": "us-west1"<br>  },<br>  {<br>    "subnet_ip": "192.168.3.0/24",<br>    "subnet_name": "snet-onprem-p-usw1-web",<br>    "subnet_region": "us-west1"<br>  }<br>]</pre> | no |
-| on\_prem\_cgn\_subnets | A list of CGN subnets for the on-prem VPC. | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>  }))</pre> | <pre>[<br>  {<br>    "subnet_ip": "100.64.0.0/24",<br>    "subnet_name": "snet-onprem-p-use4-cgn-client",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "100.64.1.0/24",<br>    "subnet_name": "snet-onprem-p-use4-cgn-web",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "100.64.2.0/24",<br>    "subnet_name": "snet-onprem-p-usw1-cgn-client",<br>    "subnet_region": "us-west1"<br>  },<br>  {<br>    "subnet_ip": "100.64.3.0/24",<br>    "subnet_name": "snet-onprem-p-usw1-cgn-web",<br>    "subnet_region": "us-west1"<br>  }<br>]</pre> | no |
-| on\_prem\_pupi\_subnets | A list of PUPI subnets for the on-prem VPC. | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>  }))</pre> | <pre>[<br>  {<br>    "subnet_ip": "1.2.0.0/24",<br>    "subnet_name": "snet-onprem-p-use4-pupi-client",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "1.2.1.0/24",<br>    "subnet_name": "snet-onprem-p-use4-pupi-web",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "1.2.2.0/24",<br>    "subnet_name": "snet-onprem-p-usw1-pupi-client",<br>    "subnet_region": "us-west1"<br>  },<br>  {<br>    "subnet_ip": "1.2.3.0/24",<br>    "subnet_name": "snet-onprem-p-usw1-pupi-web",<br>    "subnet_region": "us-west1"<br>  }<br>]</pre> | no |
+| on\_prem\_base\_subnets | A list of base subnets for the on-prem VPC. When null, defaults are generated from var.regions (192.168.0.0/24-192.168.3.0/24). | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>    purpose       = optional(string)<br>    role          = optional(string)<br>  }))</pre> | `null` | no |
+| on\_prem\_cgn\_subnets | A list of CGN subnets for the on-prem VPC. When null, defaults are generated from var.regions (100.64.0.0/24-100.64.3.0/24). | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>    purpose       = optional(string)<br>    role          = optional(string)<br>  }))</pre> | `null` | no |
+| on\_prem\_pupi\_subnets | A list of PUPI subnets for the on-prem VPC. When null, defaults are generated from var.regions (1.2.0.0/24-1.2.3.0/24). | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>    purpose       = optional(string)<br>    role          = optional(string)<br>  }))</pre> | `null` | no |
 | organization\_id | The organization ID. | `string` | n/a | yes |
 | prefix | Prefix for folders and projects. | `string` | `"lab"` | no |
-| prod\_app1\_base\_subnets | A list of base subnets for the production App 1 VPC. | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>  }))</pre> | <pre>[<br>  {<br>    "subnet_ip": "10.12.0.0/24",<br>    "subnet_name": "snet-app1-p-use4-client",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "10.12.1.0/24",<br>    "subnet_name": "snet-app1-p-use4-web",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "10.12.2.0/24",<br>    "subnet_name": "snet-app1-p-use4-psc-ep",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "10.12.3.0/24",<br>    "subnet_name": "snet-app1-p-usw1-client",<br>    "subnet_region": "us-west1"<br>  },<br>  {<br>    "subnet_ip": "10.12.4.0/24",<br>    "subnet_name": "snet-app1-p-usw1-web",<br>    "subnet_region": "us-west1"<br>  },<br>  {<br>    "subnet_ip": "10.12.5.0/24",<br>    "subnet_name": "snet-app1-p-usw1-psc-ep",<br>    "subnet_region": "us-west1"<br>  }<br>]</pre> | no |
-| prod\_app1\_cgn\_subnets | A list of CGN subnets for the production App 1 VPC. | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>  }))</pre> | <pre>[<br>  {<br>    "subnet_ip": "100.64.4.0/24",<br>    "subnet_name": "snet-app1-p-use4-cgn-client",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "100.64.5.0/24",<br>    "subnet_name": "snet-app1-p-use4-cgn-web",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "100.64.6.0/24",<br>    "subnet_name": "snet-app1-p-usw1-cgn-client",<br>    "subnet_region": "us-west1"<br>  },<br>  {<br>    "subnet_ip": "100.64.7.0/24",<br>    "subnet_name": "snet-app1-p-usw1-cgn-web",<br>    "subnet_region": "us-west1"<br>  }<br>]</pre> | no |
-| prod\_app1\_pupi\_subnets | A list of PUPI subnets for the production App 1 VPC. | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>  }))</pre> | <pre>[<br>  {<br>    "subnet_ip": "1.2.4.0/24",<br>    "subnet_name": "snet-app1-p-use4-pupi-client",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "1.2.5.0/24",<br>    "subnet_name": "snet-app1-p-use4-pupi-web",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "1.2.6.0/24",<br>    "subnet_name": "snet-app1-p-usw1-pupi-client",<br>    "subnet_region": "us-west1"<br>  },<br>  {<br>    "subnet_ip": "1.2.7.0/24",<br>    "subnet_name": "snet-app1-p-usw1-pupi-web",<br>    "subnet_region": "us-west1"<br>  }<br>]</pre> | no |
-| prod\_app2\_base\_subnets | A list of base subnets for the production App 2 VPC. | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>    purpose       = optional(string)<br>    role          = optional(string)<br>  }))</pre> | <pre>[<br>  {<br>    "subnet_ip": "10.13.0.0/24",<br>    "subnet_name": "snet-app2-p-use4-client",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "10.13.1.0/24",<br>    "subnet_name": "snet-app2-p-use4-web",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "10.13.2.0/24",<br>    "subnet_name": "snet-app2-p-use4-psc-ep",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "purpose": "REGIONAL_MANAGED_PROXY",<br>    "role": "ACTIVE",<br>    "subnet_ip": "172.17.0.0/24",<br>    "subnet_name": "snet-app2-p-use4-r-proxy",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "10.13.3.0/24",<br>    "subnet_name": "snet-app2-p-usw1-client",<br>    "subnet_region": "us-west1"<br>  },<br>  {<br>    "subnet_ip": "10.13.4.0/24",<br>    "subnet_name": "snet-app2-p-usw1-web",<br>    "subnet_region": "us-west1"<br>  },<br>  {<br>    "subnet_ip": "10.13.5.0/24",<br>    "subnet_name": "snet-app2-p-usw1-psc-ep",<br>    "subnet_region": "us-west1"<br>  },<br>  {<br>    "purpose": "REGIONAL_MANAGED_PROXY",<br>    "role": "ACTIVE",<br>    "subnet_ip": "172.17.1.0/24",<br>    "subnet_name": "snet-app2-p-usw1-r-proxy",<br>    "subnet_region": "us-west1"<br>  }<br>]</pre> | no |
-| prod\_app2\_cgn\_subnets | A list of CGN subnets for the production App 2 VPC. | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>  }))</pre> | <pre>[<br>  {<br>    "subnet_ip": "100.64.8.0/24",<br>    "subnet_name": "snet-app2-p-use4-cgn-client",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "100.64.9.0/24",<br>    "subnet_name": "snet-app2-p-use4-cgn-web",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "100.64.10.0/24",<br>    "subnet_name": "snet-app2-p-usw1-cgn-client",<br>    "subnet_region": "us-west1"<br>  },<br>  {<br>    "subnet_ip": "100.64.11.0/24",<br>    "subnet_name": "snet-app2-p-usw1-cgn-web",<br>    "subnet_region": "us-west1"<br>  }<br>]</pre> | no |
-| prod\_app2\_pupi\_subnets | A list of PUPI subnets for the production App 2 VPC. | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>  }))</pre> | <pre>[<br>  {<br>    "subnet_ip": "1.2.8.0/24",<br>    "subnet_name": "snet-app2-p-use4-pupi-client",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "1.2.9.0/24",<br>    "subnet_name": "snet-app2-p-use4-pupi-web",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "1.2.10.0/24",<br>    "subnet_name": "snet-app2-p-usw1-pupi-client",<br>    "subnet_region": "us-west1"<br>  },<br>  {<br>    "subnet_ip": "1.2.11.0/24",<br>    "subnet_name": "snet-app2-p-usw1-pupi-web",<br>    "subnet_region": "us-west1"<br>  }<br>]</pre> | no |
-| prod\_app3\_base\_subnets | A list of base subnets for the production App 3 VPC. | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>  }))</pre> | <pre>[<br>  {<br>    "subnet_ip": "10.14.0.0/24",<br>    "subnet_name": "snet-app3-p-use4-std",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "10.14.1.0/24",<br>    "subnet_name": "snet-app3-p-usw1-std",<br>    "subnet_region": "us-west1"<br>  }<br>]</pre> | no |
-| prod\_services\_vpc\_subnets | A list of subnets for the production services VPC. | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>    purpose       = optional(string)<br>    role          = optional(string)<br>  }))</pre> | <pre>[<br>  {<br>    "subnet_ip": "10.11.0.0/24",<br>    "subnet_name": "snet-services-p-use4-std",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "10.11.1.0/24",<br>    "subnet_name": "snet-services-p-usw1-std",<br>    "subnet_region": "us-west1"<br>  }<br>]</pre> | no |
-| prod\_transit\_vpc\_subnets | A list of subnets for the production transit VPC. | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>    purpose       = optional(string)<br>    role          = optional(string)<br>  }))</pre> | <pre>[<br>  {<br>    "subnet_ip": "10.10.0.0/24",<br>    "subnet_name": "snet-transit-p-use4-std",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "purpose": "REGIONAL_MANAGED_PROXY",<br>    "role": "ACTIVE",<br>    "subnet_ip": "172.16.0.0/24",<br>    "subnet_name": "snet-transit-p-use4-r-proxy",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "purpose": "PRIVATE_SERVICE_CONNECT",<br>    "subnet_ip": "172.16.1.0/24",<br>    "subnet_name": "snet-transit-p-use4-psc-nat",<br>    "subnet_region": "us-east4"<br>  },<br>  {<br>    "subnet_ip": "10.10.1.0/24",<br>    "subnet_name": "snet-transit-p-usw1-std",<br>    "subnet_region": "us-west1"<br>  },<br>  {<br>    "purpose": "REGIONAL_MANAGED_PROXY",<br>    "role": "ACTIVE",<br>    "subnet_ip": "172.16.2.0/24",<br>    "subnet_name": "snet-transit-p-usw1-r-proxy",<br>    "subnet_region": "us-west1"<br>  },<br>  {<br>    "purpose": "PRIVATE_SERVICE_CONNECT",<br>    "subnet_ip": "172.16.3.0/24",<br>    "subnet_name": "snet-transit-p-usw1-psc-nat",<br>    "subnet_region": "us-west1"<br>  }<br>]</pre> | no |
-| regions | Primary and secondary regions for lab deployment. | <pre>object({<br>    primary   = string<br>    secondary = string<br>  })</pre> | <pre>{<br>  "primary": "us-east4",<br>  "secondary": "us-west1"<br>}</pre> | no |
+| prod\_app1\_base\_subnets | A list of base subnets for the production App 1 VPC. When null, defaults are generated from var.regions (10.12.0.0/24-10.12.5.0/24). | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>    purpose       = optional(string)<br>    role          = optional(string)<br>  }))</pre> | `null` | no |
+| prod\_app1\_cgn\_subnets | A list of CGN subnets for the production App 1 VPC. When null, defaults are generated from var.regions (100.64.4.0/24-100.64.7.0/24). | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>    purpose       = optional(string)<br>    role          = optional(string)<br>  }))</pre> | `null` | no |
+| prod\_app1\_pupi\_subnets | A list of PUPI subnets for the production App 1 VPC. When null, defaults are generated from var.regions (1.2.4.0/24-1.2.7.0/24). | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>    purpose       = optional(string)<br>    role          = optional(string)<br>  }))</pre> | `null` | no |
+| prod\_app2\_base\_subnets | A list of base subnets for the production App 2 VPC. When null, defaults are generated from var.regions (10.13.0.0/24-10.13.5.0/24 and 172.17.0.0/24-172.17.1.0/24). | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>    purpose       = optional(string)<br>    role          = optional(string)<br>  }))</pre> | `null` | no |
+| prod\_app2\_cgn\_subnets | A list of CGN subnets for the production App 2 VPC. When null, defaults are generated from var.regions (100.64.8.0/24-100.64.11.0/24). | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>    purpose       = optional(string)<br>    role          = optional(string)<br>  }))</pre> | `null` | no |
+| prod\_app2\_pupi\_subnets | A list of PUPI subnets for the production App 2 VPC. When null, defaults are generated from var.regions (1.2.8.0/24-1.2.11.0/24). | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>    purpose       = optional(string)<br>    role          = optional(string)<br>  }))</pre> | `null` | no |
+| prod\_app3\_base\_subnets | A list of base subnets for the production App 3 VPC. When null, defaults are generated from var.regions (10.14.0.0/24-10.14.1.0/24). | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>    purpose       = optional(string)<br>    role          = optional(string)<br>  }))</pre> | `null` | no |
+| prod\_services\_vpc\_subnets | A list of subnets for the production services VPC. When null, defaults are generated from var.regions (10.11.0.0/24-10.11.1.0/24). | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>    purpose       = optional(string)<br>    role          = optional(string)<br>  }))</pre> | `null` | no |
+| prod\_transit\_vpc\_subnets | A list of subnets for the production transit VPC. When null, defaults are generated from var.regions (10.10.0.0/24-10.10.1.0/24 and 172.16.0.0/24-172.16.3.0/24). | <pre>list(object({<br>    subnet_name   = string<br>    subnet_ip     = string<br>    subnet_region = string<br>    purpose       = optional(string)<br>    role          = optional(string)<br>  }))</pre> | `null` | no |
+| regions | Primary and secondary regions for lab deployment, with optional short naming slugs (1-7 chars; defaults to standard GCP short codes such as use4, usw1, usc1, euw1, or reg1/reg2 if unrecognized). | <pre>object({<br>    primary         = string<br>    secondary       = string<br>    primary_short   = optional(string)<br>    secondary_short = optional(string)<br>  })</pre> | <pre>{<br>  "primary": "us-east4",<br>  "secondary": "us-west1"<br>}</pre> | no |
 | vpc\_mtu | Maximum Transmission Unit (MTU) in bytes for all provisioned VPC networks. | `number` | `1500` | no |
 
 ## Outputs
 
 | Name | Description |
 |------|-------------|
+| cloud\_nat\_routers | Map of dedicated Cloud NAT routers and NAT gateway names keyed by '<vpc\_key>-<region>'. |
+| firewall\_secure\_tag\_keys | Map of Firewall Secure Tag key IDs (tagKeys/<id>) for quarantine and workload. |
 | firewall\_secure\_tags | Map of Firewall Secure Tag value IDs (tagValues/<id>) for quarantine and workloads. |
 | hierarchical\_firewall\_policy\_id | The ID of the L1 base folder Hierarchical Firewall Policy. |
 | ncc\_hub\_id | The ID of the Production NCC Hub (null if enable\_ncc is false). |
+| ncc\_hybrid\_spokes | Map of NCC hybrid VPN spoke names to their IDs (empty if enable\_ncc is false). |
+| ncc\_vpc\_spokes | Map of NCC VPC spoke names to their IDs (empty if enable\_ncc is false). |
 | network\_firewall\_policies | Map of Global Network Firewall Policy names keyed by VPC. |
+| network\_firewall\_policy\_ids | Map of Global Network Firewall Policy IDs keyed by VPC. |
 | on\_prem\_vpc\_network\_name | The name of the on-prem VPC network. |
-| prod\_service\_project\_ids | The IDs of the Production service projects. |
+| prod\_service\_project\_ids | Map of production service project keys (app1, app2, app3) to their project IDs. |
 | prod\_vpc\_names | The names of the Production VPCs. |
 | project\_ids | Discovered and created project IDs across environments. |
 | subnets | Map of subnet self-links keyed by '<region>/<subnet\_name>' per VPC. |
 | vpc\_peerings | Map of VPC Network Peering names between prod\_transit and application VPCs (empty if enable\_vpc\_peering is false). |
 | vpc\_self\_links | Self-links of all provisioned VPC networks. |
+| vpn\_gateways | Map of HA VPN gateway self-links keyed by logical link key. |
+| vpn\_routers | Map of HA VPN BGP Cloud Routers keyed by logical router key. |
+| vpn\_tunnels | Map of HA VPN tunnel names and self-links keyed by logical link key (marked sensitive because vpn\_ha marks tunnel\_self\_links sensitive). |
 
 <!-- END OF PRE-COMMIT-TERRAFORM DOCS HOOK -->
