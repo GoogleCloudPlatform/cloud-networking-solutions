@@ -19,106 +19,125 @@ locals {
     services = 65003
   }
 
+  # In VPC Network Peering mode (without NCC), Cloud Router does not advertise
+  # received peering subnet routes automatically, so transit routers explicitly
+  # announce the peered application VPCs' standard (RFC 1918, CGN, PUPI) subnets.
+  peered_spoke_advertised_subnets = var.enable_vpc_peering ? flatten([
+    for vpc_key in ["prod_app1", "prod_app2", "prod_app3"] : [
+      for s in local.vpcs[vpc_key].subnets : {
+        range       = s.subnet_ip
+        description = substr("${vpc_key}/${s.subnet_name}", 0, 64)
+      }
+      if !contains(local.non_pga_subnet_purposes, coalesce(try(s.purpose, null), "PRIVATE"))
+    ]
+  ]) : []
+
   routers = {
-    on_prem_use4 = {
-      name       = "router-vpn-on-prem-use4"
-      project_id = local.on_prem_project_id
-      network    = module.vpcs["on_prem"].network_name
-      region     = var.regions.primary
-      asn        = local.bgp_asns.on_prem
+    on_prem_primary = {
+      name                    = "router-vpn-on-prem-${local.region_short.primary}"
+      project_id              = local.on_prem_project_id
+      network                 = module.vpcs["on_prem"].network_name
+      region                  = var.regions.primary
+      asn                     = local.bgp_asns.on_prem
+      advertise_peered_spokes = false
     }
-    on_prem_usw1 = {
-      name       = "router-vpn-on-prem-usw1"
-      project_id = local.on_prem_project_id
-      network    = module.vpcs["on_prem"].network_name
-      region     = var.regions.secondary
-      asn        = local.bgp_asns.on_prem
+    on_prem_secondary = {
+      name                    = "router-vpn-on-prem-${local.region_short.secondary}"
+      project_id              = local.on_prem_project_id
+      network                 = module.vpcs["on_prem"].network_name
+      region                  = var.regions.secondary
+      asn                     = local.bgp_asns.on_prem
+      advertise_peered_spokes = false
     }
-    transit_use4 = {
-      name       = "router-vpn-p-transit-use4"
-      project_id = local.prod_transit_project_id
-      network    = module.vpcs["prod_transit"].network_name
-      region     = var.regions.primary
-      asn        = local.bgp_asns.transit
+    transit_primary = {
+      name                    = "router-vpn-p-transit-${local.region_short.primary}"
+      project_id              = local.prod_transit_project_id
+      network                 = module.vpcs["prod_transit"].network_name
+      region                  = var.regions.primary
+      asn                     = local.bgp_asns.transit
+      advertise_peered_spokes = true
     }
-    transit_usw1 = {
-      name       = "router-vpn-p-transit-usw1"
-      project_id = local.prod_transit_project_id
-      network    = module.vpcs["prod_transit"].network_name
-      region     = var.regions.secondary
-      asn        = local.bgp_asns.transit
+    transit_secondary = {
+      name                    = "router-vpn-p-transit-${local.region_short.secondary}"
+      project_id              = local.prod_transit_project_id
+      network                 = module.vpcs["prod_transit"].network_name
+      region                  = var.regions.secondary
+      asn                     = local.bgp_asns.transit
+      advertise_peered_spokes = true
     }
-    services_use4 = {
-      name       = "router-vpn-p-svcs-use4"
-      project_id = local.prod_host_project_id
-      network    = module.vpcs["prod_services"].network_name
-      region     = var.regions.primary
-      asn        = local.bgp_asns.services
+    services_primary = {
+      name                    = "router-vpn-p-svcs-${local.region_short.primary}"
+      project_id              = local.prod_host_project_id
+      network                 = module.vpcs["prod_services"].network_name
+      region                  = var.regions.primary
+      asn                     = local.bgp_asns.services
+      advertise_peered_spokes = false
     }
-    services_usw1 = {
-      name       = "router-vpn-p-svcs-usw1"
-      project_id = local.prod_host_project_id
-      network    = module.vpcs["prod_services"].network_name
-      region     = var.regions.secondary
-      asn        = local.bgp_asns.services
+    services_secondary = {
+      name                    = "router-vpn-p-svcs-${local.region_short.secondary}"
+      project_id              = local.prod_host_project_id
+      network                 = module.vpcs["prod_services"].network_name
+      region                  = var.regions.secondary
+      asn                     = local.bgp_asns.services
+      advertise_peered_spokes = false
     }
   }
 
   vpn_links = {
-    onprem_use4 = {
+    onprem_primary = {
       region              = var.regions.primary
-      spoke_name          = "spoke-p-hybrid-vpn-onprem-use4"
-      transit_gw_name     = "gw-p-transit-use4"
-      transit_router_key  = "transit_use4"
-      transit_tunnel_pref = "tunnel-transit-to-on-prem-use4"
+      spoke_name          = "spoke-p-hybrid-vpn-onprem-${local.region_short.primary}"
+      transit_gw_name     = "gw-p-transit-${local.region_short.primary}"
+      transit_router_key  = "transit_primary"
+      transit_tunnel_pref = "tunnel-transit-to-on-prem-${local.region_short.primary}"
       peer_project_id     = local.on_prem_project_id
       peer_network        = module.vpcs["on_prem"].network_name
-      peer_gw_name        = "gw-on-prem-use4"
-      peer_router_key     = "on_prem_use4"
+      peer_gw_name        = "gw-on-prem-${local.region_short.primary}"
+      peer_router_key     = "on_prem_primary"
       peer_asn            = local.bgp_asns.on_prem
-      peer_tunnel_pref    = "tunnel-on-prem-to-transit-use4"
+      peer_tunnel_pref    = "tunnel-on-prem-to-transit-${local.region_short.primary}"
       bgp_octets          = [0, 1] # 169.254.0.0/30 and 169.254.1.0/30
     }
-    onprem_usw1 = {
+    onprem_secondary = {
       region              = var.regions.secondary
-      spoke_name          = "spoke-p-hybrid-vpn-onprem-usw1"
-      transit_gw_name     = "gw-p-transit-usw1"
-      transit_router_key  = "transit_usw1"
-      transit_tunnel_pref = "tunnel-transit-to-on-prem-usw1"
+      spoke_name          = "spoke-p-hybrid-vpn-onprem-${local.region_short.secondary}"
+      transit_gw_name     = "gw-p-transit-${local.region_short.secondary}"
+      transit_router_key  = "transit_secondary"
+      transit_tunnel_pref = "tunnel-transit-to-on-prem-${local.region_short.secondary}"
       peer_project_id     = local.on_prem_project_id
       peer_network        = module.vpcs["on_prem"].network_name
-      peer_gw_name        = "gw-on-prem-usw1"
-      peer_router_key     = "on_prem_usw1"
+      peer_gw_name        = "gw-on-prem-${local.region_short.secondary}"
+      peer_router_key     = "on_prem_secondary"
       peer_asn            = local.bgp_asns.on_prem
-      peer_tunnel_pref    = "tunnel-on-prem-to-transit-usw1"
+      peer_tunnel_pref    = "tunnel-on-prem-to-transit-${local.region_short.secondary}"
       bgp_octets          = [2, 3] # 169.254.2.0/30 and 169.254.3.0/30
     }
-    services_use4 = {
+    services_primary = {
       region              = var.regions.primary
-      spoke_name          = "spoke-p-hybrid-vpn-svcs-use4"
-      transit_gw_name     = "gw-p-transit-to-svcs-use4"
-      transit_router_key  = "transit_use4"
-      transit_tunnel_pref = "tunnel-transit-to-svcs-use4"
+      spoke_name          = "spoke-p-hybrid-vpn-svcs-${local.region_short.primary}"
+      transit_gw_name     = "gw-p-transit-to-svcs-${local.region_short.primary}"
+      transit_router_key  = "transit_primary"
+      transit_tunnel_pref = "tunnel-transit-to-svcs-${local.region_short.primary}"
       peer_project_id     = local.prod_host_project_id
       peer_network        = module.vpcs["prod_services"].network_name
-      peer_gw_name        = "gw-p-svcs-to-transit-use4"
-      peer_router_key     = "services_use4"
+      peer_gw_name        = "gw-p-svcs-to-transit-${local.region_short.primary}"
+      peer_router_key     = "services_primary"
       peer_asn            = local.bgp_asns.services
-      peer_tunnel_pref    = "tunnel-svcs-to-transit-use4"
+      peer_tunnel_pref    = "tunnel-svcs-to-transit-${local.region_short.primary}"
       bgp_octets          = [4, 5] # 169.254.4.0/30 and 169.254.5.0/30
     }
-    services_usw1 = {
+    services_secondary = {
       region              = var.regions.secondary
-      spoke_name          = "spoke-p-hybrid-vpn-svcs-usw1"
-      transit_gw_name     = "gw-p-transit-to-svcs-usw1"
-      transit_router_key  = "transit_usw1"
-      transit_tunnel_pref = "tunnel-transit-to-svcs-usw1"
+      spoke_name          = "spoke-p-hybrid-vpn-svcs-${local.region_short.secondary}"
+      transit_gw_name     = "gw-p-transit-to-svcs-${local.region_short.secondary}"
+      transit_router_key  = "transit_secondary"
+      transit_tunnel_pref = "tunnel-transit-to-svcs-${local.region_short.secondary}"
       peer_project_id     = local.prod_host_project_id
       peer_network        = module.vpcs["prod_services"].network_name
-      peer_gw_name        = "gw-p-svcs-to-transit-usw1"
-      peer_router_key     = "services_usw1"
+      peer_gw_name        = "gw-p-svcs-to-transit-${local.region_short.secondary}"
+      peer_router_key     = "services_secondary"
       peer_asn            = local.bgp_asns.services
-      peer_tunnel_pref    = "tunnel-svcs-to-transit-usw1"
+      peer_tunnel_pref    = "tunnel-svcs-to-transit-${local.region_short.secondary}"
       bgp_octets          = [6, 7] # 169.254.6.0/30 and 169.254.7.0/30
     }
   }
@@ -136,7 +155,17 @@ resource "google_compute_router" "routers" {
   region  = each.value.region
 
   bgp {
-    asn = each.value.asn
+    asn               = each.value.asn
+    advertise_mode    = each.value.advertise_peered_spokes && length(local.peered_spoke_advertised_subnets) > 0 ? "CUSTOM" : "DEFAULT"
+    advertised_groups = each.value.advertise_peered_spokes && length(local.peered_spoke_advertised_subnets) > 0 ? ["ALL_SUBNETS"] : null
+
+    dynamic "advertised_ip_ranges" {
+      for_each = each.value.advertise_peered_spokes ? local.peered_spoke_advertised_subnets : []
+      content {
+        range       = advertised_ip_ranges.value.range
+        description = advertised_ip_ranges.value.description
+      }
+    }
   }
 }
 
@@ -160,7 +189,7 @@ resource "google_compute_ha_vpn_gateway" "peer" {
 # ------------------
 module "vpn_transit" {
   source   = "terraform-google-modules/vpn/google//modules/vpn_ha"
-  version  = "~> 6.1"
+  version  = "~> 7.1"
   for_each = local.vpn_links
 
   project_id       = local.prod_transit_project_id
@@ -189,7 +218,7 @@ module "vpn_transit" {
 # ------------------
 module "vpn_peer" {
   source   = "terraform-google-modules/vpn/google//modules/vpn_ha"
-  version  = "~> 6.1"
+  version  = "~> 7.1"
   for_each = local.vpn_links
 
   project_id            = each.value.peer_project_id

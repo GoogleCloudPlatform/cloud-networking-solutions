@@ -80,33 +80,47 @@ locals {
   ) ? ["100.64.0.0/10"] : []
 
   pupi_cidrs = distinct(concat(
-    var.enable_on_prem_pupi ? [for s in var.on_prem_pupi_subnets : s.subnet_ip] : [],
-    var.enable_prod_app1_pupi ? [for s in var.prod_app1_pupi_subnets : s.subnet_ip] : [],
-    var.enable_prod_app2_pupi ? [for s in var.prod_app2_pupi_subnets : s.subnet_ip] : []
+    var.enable_on_prem_pupi ? [for s in local.on_prem_pupi_subnets : s.subnet_ip] : [],
+    var.enable_prod_app1_pupi ? [for s in local.prod_app1_pupi_subnets : s.subnet_ip] : [],
+    var.enable_prod_app2_pupi ? [for s in local.prod_app2_pupi_subnets : s.subnet_ip] : []
   ))
 
   # Combined internal lab CIDRs (RFC1918 + active CGN + active PUPI)
   internal_lab_cidrs = concat(local.rfc1918_cidrs, local.cgn_cidrs, local.pupi_cidrs)
 
+  # Standard workload CIDRs for cross-VPN ingress rules (Cloud NGFW src_secure_tags only
+  # match same-VPC, directly VPC-peered, or same-NCC-hub VPC-spoke NICs — not HA VPN traffic).
+  on_prem_standard_cidrs = distinct([
+    for s in local.on_prem_subnets : s.subnet_ip
+    if !contains(local.non_pga_subnet_purposes, coalesce(try(s.purpose, null), "PRIVATE"))
+  ])
+
+  app_standard_cidrs = distinct(flatten([
+    for vpc_key in ["prod_app1", "prod_app2", "prod_app3"] : [
+      for s in local.vpcs[vpc_key].subnets : s.subnet_ip
+      if !contains(local.non_pga_subnet_purposes, coalesce(try(s.purpose, null), "PRIVATE"))
+    ]
+  ]))
+
   # Dynamic proxy-only and PSC NAT subnet CIDRs for prod_transit
   transit_proxy_cidrs = [
-    for s in var.prod_transit_vpc_subnets : s.subnet_ip
+    for s in local.prod_transit_subnets : s.subnet_ip
     if lookup(s, "purpose", null) == "REGIONAL_MANAGED_PROXY"
   ]
   transit_psc_nat_cidrs = [
-    for s in var.prod_transit_vpc_subnets : s.subnet_ip
+    for s in local.prod_transit_subnets : s.subnet_ip
     if lookup(s, "purpose", null) == "PRIVATE_SERVICE_CONNECT"
   ]
 
   # Dynamic proxy-only subnet CIDRs for prod_app2
   app2_proxy_cidrs = [
-    for s in var.prod_app2_base_subnets : s.subnet_ip
+    for s in local.prod_app2_subnets : s.subnet_ip
     if lookup(s, "purpose", null) == "REGIONAL_MANAGED_PROXY"
   ]
 
   # Dynamic CIDRs for prod_app3 mesh isolation (only allow intra-VPC app3 and on-prem CIDRs)
   app3_and_on_prem_cidrs = distinct(concat(
-    [for s in var.prod_app3_base_subnets : s.subnet_ip],
+    [for s in local.prod_app3_subnets : s.subnet_ip],
     [for s in local.on_prem_subnets : s.subnet_ip]
   ))
 
@@ -193,57 +207,61 @@ locals {
       5000 = {
         direction   = "INGRESS"
         action      = "allow"
-        description = "Allow ingress to webserver from source secure tag of on-prem, app1, app2, and app3 clients"
+        description = "Allow ingress to webserver from on-prem-client secure tag (intra-VPC) and app1, app2, and app3 workload CIDRs (over HA VPN)"
         target_secure_tags = [
           google_tags_tag_value.fw_workload["on-prem-webserver"].id,
         ]
         src_secure_tags = [
           google_tags_tag_value.fw_workload["on-prem-client"].id,
-          google_tags_tag_value.fw_workload["app1-client"].id,
-          google_tags_tag_value.fw_workload["app2-client"].id,
-          google_tags_tag_value.fw_workload["app3-client"].id,
         ]
+        src_ip_ranges  = length(local.app_standard_cidrs) > 0 ? local.app_standard_cidrs : null
         layer4_configs = [{ ip_protocol = "all", ports = [] }]
       }
     }
-    prod_transit = {
-      10000 = {
-        direction      = "INGRESS"
-        action         = "allow"
-        description    = "Allow ingress from proxy-only subnets. This is used for specific load balancers, and the Secure Web Proxy."
-        src_ip_ranges  = local.transit_proxy_cidrs
-        layer4_configs = [{ ip_protocol = "all", ports = [] }]
-      }
-      20000 = {
-        direction      = "INGRESS"
-        action         = "allow"
-        description    = "Allow ingress from psc-nat subnets."
-        src_ip_ranges  = local.transit_psc_nat_cidrs
-        layer4_configs = [{ ip_protocol = "all", ports = [] }]
-      }
-      2000000000 = {
-        direction      = "INGRESS"
-        action         = "deny"
-        enable_logging = true
-        description    = "Explicit DENY Ingress rule for logging. The implicit DENY does not log. Create this rule to get logs for denied flows."
-        src_ip_ranges  = ["0.0.0.0/0"]
-        layer4_configs = [{ ip_protocol = "all", ports = [] }]
-      }
-    }
+    prod_transit = merge(
+      length(local.transit_proxy_cidrs) > 0 ? {
+        10000 = {
+          direction      = "INGRESS"
+          action         = "allow"
+          description    = "Allow ingress from proxy-only subnets. This is used for specific load balancers, and the Secure Web Proxy."
+          src_ip_ranges  = local.transit_proxy_cidrs
+          layer4_configs = [{ ip_protocol = "all", ports = [] }]
+        }
+      } : {},
+      length(local.transit_psc_nat_cidrs) > 0 ? {
+        20000 = {
+          direction      = "INGRESS"
+          action         = "allow"
+          description    = "Allow ingress from psc-nat subnets."
+          src_ip_ranges  = local.transit_psc_nat_cidrs
+          layer4_configs = [{ ip_protocol = "all", ports = [] }]
+        }
+      } : {},
+      {
+        2000000000 = {
+          direction      = "INGRESS"
+          action         = "deny"
+          enable_logging = true
+          description    = "Explicit DENY Ingress rule for logging. The implicit DENY does not log. Create this rule to get logs for denied flows."
+          src_ip_ranges  = ["0.0.0.0/0"]
+          layer4_configs = [{ ip_protocol = "all", ports = [] }]
+        }
+      },
+    )
     prod_services = {}
     prod_app1 = {
       30000 = {
         direction   = "INGRESS"
         action      = "allow"
-        description = "Allows ingress to webserver from source secure tag of on-prem, app1, and app2 clients"
+        description = "Allows ingress to webserver from app1 and app2 client secure tags and on-prem workload CIDRs (over HA VPN)"
         target_secure_tags = [
           google_tags_tag_value.fw_workload["app1-webserver"].id,
         ]
         src_secure_tags = [
           google_tags_tag_value.fw_workload["app1-client"].id,
           google_tags_tag_value.fw_workload["app2-client"].id,
-          google_tags_tag_value.fw_workload["on-prem-client"].id,
         ]
+        src_ip_ranges  = length(local.on_prem_standard_cidrs) > 0 ? local.on_prem_standard_cidrs : null
         layer4_configs = [{ ip_protocol = "all", ports = [] }]
       }
       2000000000 = {
@@ -255,75 +273,85 @@ locals {
         layer4_configs = [{ ip_protocol = "all", ports = [] }]
       }
     }
-    prod_app2 = {
-      60000 = {
-        direction      = "INGRESS"
-        action         = "allow"
-        description    = "Allow ingress from proxy-only subnets. This is used for specific load balancers, and the Secure Web Proxy."
-        src_ip_ranges  = local.app2_proxy_cidrs
-        layer4_configs = [{ ip_protocol = "all", ports = [] }]
-      }
-      70000 = {
-        direction   = "INGRESS"
-        action      = "allow"
-        description = "Allows ingress to webserver from source secure tag of on-prem, app1, and app2 clients"
-        target_secure_tags = [
-          google_tags_tag_value.fw_workload["app2-webserver"].id,
-        ]
-        src_secure_tags = [
-          google_tags_tag_value.fw_workload["app2-client"].id,
-          google_tags_tag_value.fw_workload["app1-client"].id,
-          google_tags_tag_value.fw_workload["on-prem-client"].id,
-        ]
-        layer4_configs = [{ ip_protocol = "all", ports = [] }]
-      }
-      2000000000 = {
-        direction      = "INGRESS"
-        action         = "deny"
-        enable_logging = true
-        description    = "Explicit DENY Ingress rule for logging. The implicit DENY does not log. Create this rule to get logs for denied flows."
-        src_ip_ranges  = ["0.0.0.0/0"]
-        layer4_configs = [{ ip_protocol = "all", ports = [] }]
-      }
-    }
-    prod_app3 = {
-      90000 = {
-        direction   = "INGRESS"
-        action      = "allow"
-        description = "Allows ingress to webserver from source secure tag of app3 and on-prem clients"
-        target_secure_tags = [
-          google_tags_tag_value.fw_workload["app3-webserver"].id,
-        ]
-        src_secure_tags = [
-          google_tags_tag_value.fw_workload["app3-client"].id,
-          google_tags_tag_value.fw_workload["on-prem-client"].id,
-        ]
-        layer4_configs = [{ ip_protocol = "all", ports = [] }]
-      }
-      91000 = {
-        direction      = "EGRESS"
-        action         = "allow"
-        description    = "Allow egress within app3 VPC and to on-prem subnets only"
-        dest_ip_ranges = local.app3_and_on_prem_cidrs
-        layer4_configs = [{ ip_protocol = "all", ports = [] }]
-      }
-      92000 = {
-        direction      = "EGRESS"
-        action         = "deny"
-        enable_logging = true
-        description    = "Isolate app3 in NCC mesh: deny egress to all other internal lab VPCs (app1, app2, transit, services)"
-        dest_ip_ranges = local.internal_lab_cidrs
-        layer4_configs = [{ ip_protocol = "all", ports = [] }]
-      }
-      2000000000 = {
-        direction      = "INGRESS"
-        action         = "deny"
-        enable_logging = true
-        description    = "Explicit DENY Ingress rule for logging. The implicit DENY does not log. Create this rule to get logs for denied flows."
-        src_ip_ranges  = ["0.0.0.0/0"]
-        layer4_configs = [{ ip_protocol = "all", ports = [] }]
-      }
-    }
+    prod_app2 = merge(
+      length(local.app2_proxy_cidrs) > 0 ? {
+        60000 = {
+          direction      = "INGRESS"
+          action         = "allow"
+          description    = "Allow ingress from proxy-only subnets. This is used for specific load balancers, and the Secure Web Proxy."
+          src_ip_ranges  = local.app2_proxy_cidrs
+          layer4_configs = [{ ip_protocol = "all", ports = [] }]
+        }
+      } : {},
+      {
+        70000 = {
+          direction   = "INGRESS"
+          action      = "allow"
+          description = "Allows ingress to webserver from app1 and app2 client secure tags and on-prem workload CIDRs (over HA VPN)"
+          target_secure_tags = [
+            google_tags_tag_value.fw_workload["app2-webserver"].id,
+          ]
+          src_secure_tags = [
+            google_tags_tag_value.fw_workload["app2-client"].id,
+            google_tags_tag_value.fw_workload["app1-client"].id,
+          ]
+          src_ip_ranges  = length(local.on_prem_standard_cidrs) > 0 ? local.on_prem_standard_cidrs : null
+          layer4_configs = [{ ip_protocol = "all", ports = [] }]
+        }
+        2000000000 = {
+          direction      = "INGRESS"
+          action         = "deny"
+          enable_logging = true
+          description    = "Explicit DENY Ingress rule for logging. The implicit DENY does not log. Create this rule to get logs for denied flows."
+          src_ip_ranges  = ["0.0.0.0/0"]
+          layer4_configs = [{ ip_protocol = "all", ports = [] }]
+        }
+      },
+    )
+    prod_app3 = merge(
+      {
+        90000 = {
+          direction   = "INGRESS"
+          action      = "allow"
+          description = "Allows ingress to webserver from intra-VPC app3-client secure tag and on-prem workload CIDRs (over HA VPN)"
+          target_secure_tags = [
+            google_tags_tag_value.fw_workload["app3-webserver"].id,
+          ]
+          src_secure_tags = [
+            google_tags_tag_value.fw_workload["app3-client"].id,
+          ]
+          src_ip_ranges  = length(local.on_prem_standard_cidrs) > 0 ? local.on_prem_standard_cidrs : null
+          layer4_configs = [{ ip_protocol = "all", ports = [] }]
+        }
+      },
+      length(local.app3_and_on_prem_cidrs) > 0 ? {
+        91000 = {
+          direction      = "EGRESS"
+          action         = "allow"
+          description    = "Allow egress within app3 VPC and to on-prem subnets only"
+          dest_ip_ranges = local.app3_and_on_prem_cidrs
+          layer4_configs = [{ ip_protocol = "all", ports = [] }]
+        }
+      } : {},
+      {
+        92000 = {
+          direction      = "EGRESS"
+          action         = "deny"
+          enable_logging = true
+          description    = "Isolate app3 in NCC mesh: deny egress to all other internal lab VPCs (app1, app2, transit, services)"
+          dest_ip_ranges = local.internal_lab_cidrs
+          layer4_configs = [{ ip_protocol = "all", ports = [] }]
+        }
+        2000000000 = {
+          direction      = "INGRESS"
+          action         = "deny"
+          enable_logging = true
+          description    = "Explicit DENY Ingress rule for logging. The implicit DENY does not log. Create this rule to get logs for denied flows."
+          src_ip_ranges  = ["0.0.0.0/0"]
+          layer4_configs = [{ ip_protocol = "all", ports = [] }]
+        }
+      },
+    )
   }
 
   # Flatten per-VPC rules for google_compute_network_firewall_policy_rule for_each

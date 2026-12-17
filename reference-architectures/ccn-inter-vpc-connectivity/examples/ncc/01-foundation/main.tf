@@ -15,7 +15,8 @@
 module "foundation" {
   source = "../../../modules/foundation"
 
-  organization_id    = var.organization_id
-  billing_account_id = var.billing_account_id
-  prefix             = var.prefix
+  organization_id     = var.organization_id
+  billing_account_id  = var.billing_account_id
+  prefix              = var.prefix
+  deletion_protection = var.deletion_protection
 }

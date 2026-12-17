@@ -6,8 +6,8 @@ It creates the 3-level folder hierarchy and core networking projects for the `on
 
 ## Overview
 
-By default, this module provisions **~55 resources**:
-*   **7 Resource Manager Folders**: A 3-level folder hierarchy (`fldr-[prefix]-network-lab` at Level 1, 3 environment folders at Level 2, and 4 shared-infra/application folders at Level 3).
+By default, this module provisions **55 resources**:
+*   **8 Resource Manager Folders**: A 3-level folder hierarchy (`fldr-[prefix]-network-lab` at Level 1, 3 environment folders at Level 2, and 4 shared-infra/application folders at Level 3).
 *   **5 Core Projects**: `prj-[prefix]-p-net-host`, `prj-[prefix]-p-net-transit`, `prj-[prefix]-d-net-host`, `prj-[prefix]-d-net-transit`, and `prj-[prefix]-on-prem` (each with a 4-character random hex suffix).
 *   **2 Shared VPC Host Attachments**: Enables `prj-[prefix]-p-net-host` and `prj-[prefix]-d-net-host` as Shared VPC host projects.
 *   **25 API Activations**: Enables Compute, Network Security, Cloud DNS, Network Connectivity, and Cloud Resource Manager APIs across all 5 core projects.
@@ -106,7 +106,7 @@ For a complete end-to-end deployment template (which is copied into `examples/<l
 
 | Name | Version |
 |------|---------|
-| terraform | >= 1.5.0 |
+| terraform | >= 1.9.0 |
 | google | >= 6.0, < 9.0 |
 | google-beta | >= 6.0, < 9.0 |
 
@@ -126,11 +126,11 @@ For a complete end-to-end deployment template (which is copied into `examples/<l
 |------|-------------|
 | base\_folder\_id | The ID of the base folder. |
 | dev\_level3\_folder\_ids | A map of development level 3 folder names to their IDs. |
-| dev\_project\_ids | Map of development project roles and names to their project IDs. |
+| dev\_project\_ids | Map of development project roles to their project IDs. |
 | level2\_folder\_ids | A map of level 2 folder names to their IDs. |
 | on\_prem\_project\_id | The project ID of the on-prem project. |
-| org\_policy\_reset\_command | Run this gcloud command to reset compute.restrictVpnPeerIPs on the base folder when deploying with user credentials. |
+| org\_policy\_reset\_command | Run this gcloud command to reset compute.restrictVpnPeerIPs on the base folder when deploying with user credentials. Append --impersonate-service-account=<SA_EMAIL> when deploying via Service Account impersonation. |
 | prod\_level3\_folder\_ids | A map of production level 3 folder names to their IDs. |
-| prod\_project\_ids | Map of production project roles and names to their project IDs. |
+| prod\_project\_ids | Map of production project roles to their project IDs. |
 
 <!-- END OF PRE-COMMIT-TERRAFORM DOCS HOOK -->

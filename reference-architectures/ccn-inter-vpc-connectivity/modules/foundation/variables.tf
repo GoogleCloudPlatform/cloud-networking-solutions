@@ -16,6 +16,7 @@
 variable "organization_id" {
   description = "The organization ID."
   type        = string
+  nullable    = false
 
   validation {
     condition     = can(regex("^\\d+$", var.organization_id))
@@ -26,6 +27,7 @@ variable "organization_id" {
 variable "billing_account_id" {
   description = "The ID of the billing account to associate projects with."
   type        = string
+  nullable    = false
 
   validation {
     condition     = can(regex("^[0-9A-Fa-f]{6}-[0-9A-Fa-f]{6}-[0-9A-Fa-f]{6}$", var.billing_account_id))
@@ -37,6 +39,7 @@ variable "prefix" {
   description = "Prefix for folders and projects."
   type        = string
   default     = "lab"
+  nullable    = false
 
   validation {
     condition     = can(regex("^[a-z0-9]{1,7}$", var.prefix))
@@ -48,4 +51,5 @@ variable "deletion_protection" {
   description = "Whether to enable deletion protection on folders and projects."
   type        = bool
   default     = false
+  nullable    = false
 }

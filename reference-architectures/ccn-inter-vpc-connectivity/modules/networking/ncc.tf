@@ -15,20 +15,24 @@
 locals {
   vpc_spokes = var.enable_ncc ? {
     "spoke-p-vpc-transit" = {
-      project_id = local.prod_transit_project_id
-      uri        = "projects/${local.prod_transit_project_id}/global/networks/${module.vpcs["prod_transit"].network_name}"
+      project_id            = local.prod_transit_project_id
+      uri                   = module.vpcs["prod_transit"].network_self_link
+      include_export_ranges = ["ALL_PRIVATE_IPV4_RANGES"]
     }
     "spoke-p-vpc-app1" = {
-      project_id = local.prod_host_project_id
-      uri        = "projects/${local.prod_host_project_id}/global/networks/${module.vpcs["prod_app1"].network_name}"
+      project_id            = local.prod_host_project_id
+      uri                   = module.vpcs["prod_app1"].network_self_link
+      include_export_ranges = var.enable_prod_app1_pupi ? ["ALL_IPV4_RANGES"] : ["ALL_PRIVATE_IPV4_RANGES"]
     }
     "spoke-p-vpc-app2" = {
-      project_id = local.prod_host_project_id
-      uri        = "projects/${local.prod_host_project_id}/global/networks/${module.vpcs["prod_app2"].network_name}"
+      project_id            = local.prod_host_project_id
+      uri                   = module.vpcs["prod_app2"].network_self_link
+      include_export_ranges = var.enable_prod_app2_pupi ? ["ALL_IPV4_RANGES"] : ["ALL_PRIVATE_IPV4_RANGES"]
     }
     "spoke-p-vpc-app3" = {
-      project_id = local.prod_host_project_id
-      uri        = "projects/${local.prod_host_project_id}/global/networks/${module.vpcs["prod_app3"].network_name}"
+      project_id            = local.prod_host_project_id
+      uri                   = module.vpcs["prod_app3"].network_self_link
+      include_export_ranges = ["ALL_PRIVATE_IPV4_RANGES"]
     }
   } : {}
 }
@@ -51,8 +55,7 @@ module "ncc" {
   # Required for auto accepting VPC spokes from host project
   ncc_groups = {
     "default" = {
-      name        = "default"
-      description = "Default MESH group with auto-accept for host project"
+      name = "default"
       auto_accept_projects = [
         local.prod_host_project_id,
         local.prod_transit_project_id
@@ -88,13 +91,7 @@ resource "google_network_connectivity_spoke" "vpc_spokes" {
   labels   = local.labels
 
   linked_vpc_network {
-    uri = each.value.uri
-  }
-
-  lifecycle {
-    precondition {
-      condition     = !(var.enable_ncc && var.enable_vpc_peering)
-      error_message = "enable_ncc and enable_vpc_peering cannot both be set to true at the same time."
-    }
+    uri                   = each.value.uri
+    include_export_ranges = each.value.include_export_ranges
   }
 }

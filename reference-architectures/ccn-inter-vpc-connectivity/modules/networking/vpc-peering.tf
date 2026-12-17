@@ -38,18 +38,13 @@ locals {
 resource "google_compute_network_peering" "transit_to_spoke" {
   for_each = local.vpc_peerings
 
-  name                 = each.value.transit_peering_name
-  network              = module.vpcs["prod_transit"].network_self_link
-  peer_network         = each.value.spoke_network
-  export_custom_routes = true
-  import_custom_routes = true
-
-  lifecycle {
-    precondition {
-      condition     = !(var.enable_ncc && var.enable_vpc_peering)
-      error_message = "enable_ncc and enable_vpc_peering cannot both be set to true at the same time."
-    }
-  }
+  name                                = each.value.transit_peering_name
+  network                             = module.vpcs["prod_transit"].network_self_link
+  peer_network                        = each.value.spoke_network
+  export_custom_routes                = true
+  import_custom_routes                = true
+  export_subnet_routes_with_public_ip = true
+  import_subnet_routes_with_public_ip = true
 }
 
 # ------------------
@@ -58,11 +53,13 @@ resource "google_compute_network_peering" "transit_to_spoke" {
 resource "google_compute_network_peering" "spoke_to_transit" {
   for_each = local.vpc_peerings
 
-  name                 = each.value.spoke_peering_name
-  network              = each.value.spoke_network
-  peer_network         = module.vpcs["prod_transit"].network_self_link
-  export_custom_routes = true
-  import_custom_routes = true
+  name                                = each.value.spoke_peering_name
+  network                             = each.value.spoke_network
+  peer_network                        = module.vpcs["prod_transit"].network_self_link
+  export_custom_routes                = true
+  import_custom_routes                = true
+  export_subnet_routes_with_public_ip = true
+  import_subnet_routes_with_public_ip = true
 
   depends_on = [google_compute_network_peering.transit_to_spoke]
 }
