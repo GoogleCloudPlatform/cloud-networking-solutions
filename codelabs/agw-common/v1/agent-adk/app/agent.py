@@ -17,8 +17,6 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator
-from collections.abc import Generator
 from typing import Any
 
 from google.adk import Agent
@@ -28,59 +26,15 @@ from google.genai import types
 import httpx
 
 from .auth import ca_verify
+from .auth import DynamicHeaderAuth
+from .auth import ensure_auth_manager_registered
 from .auth import get_auth_headers
 from .config import AgentConfig
-from .config import AuthMode
 from .config import McpEndpoint
+from .registry import build_registry_resources
 from .tools import build_local_tools
 
 _cached_root_agent: Agent | None = None
-
-
-class _DynamicHeaderAuth(httpx.Auth):
-  """Attach fresh auth and extra headers to outbound A2A requests."""
-
-  def __init__(
-      self,
-      *,
-      mode: AuthMode,
-      target_url: str,
-      extra_headers: dict[str, str],
-      invoker_sa: str = "",
-      bearer_token: str = "",
-  ) -> None:
-    self._mode = mode
-    self._target_url = target_url
-    self._extra_headers = dict(extra_headers)
-    self._invoker_sa = invoker_sa
-    self._bearer_token = bearer_token
-
-  def _resolve(self) -> dict[str, str]:
-    headers = dict(self._extra_headers)
-    headers.update(
-        get_auth_headers(
-            self._mode,
-            self._target_url,
-            invoker_sa=self._invoker_sa,
-            bearer_token=self._bearer_token,
-        )
-    )
-    return headers
-
-  def sync_auth_flow(
-      self, request: httpx.Request
-  ) -> Generator[httpx.Request, httpx.Response, None]:
-    for key, value in self._resolve().items():
-      request.headers[key] = value
-    yield request
-
-  async def async_auth_flow(
-      self, request: httpx.Request
-  ) -> AsyncGenerator[httpx.Request, httpx.Response]:
-    headers = await asyncio.to_thread(self._resolve)
-    for key, value in headers.items():
-      request.headers[key] = value
-    yield request
 
 
 def _build_model(config: AgentConfig) -> str | Gemini:
@@ -111,6 +65,7 @@ def _make_mcp_header_provider(config: AgentConfig, endpoint: McpEndpoint):
         audience=config.mcp_audience,
         invoker_sa=config.mcp_invoker_sa,
         bearer_token=config.mcp_bearer_token,
+        bind_id_token=config.oidc_bind_id_token,
     )
     headers.update(auth_headers)
     return headers
@@ -166,12 +121,13 @@ def _build_peer_agents(config: AgentConfig) -> list[Any]:
   for peer in config.peer_agents:
     card_url = _resolve_agent_card_url(peer.url, AGENT_CARD_WELL_KNOWN_PATH)
     auth = (
-        _DynamicHeaderAuth(
+        DynamicHeaderAuth(
             mode=config.peer_auth_mode,
             target_url=peer.url,
             extra_headers=config.extra_headers,
             invoker_sa=config.mcp_invoker_sa,
             bearer_token=config.mcp_bearer_token,
+            bind_id_token=config.oidc_bind_id_token,
         )
         if (config.peer_auth_mode != "none" or config.extra_headers)
         else None
@@ -215,12 +171,16 @@ def build_agent(
     A configured google.adk.Agent instance.
   """
   cfg = config if config is not None else AgentConfig.from_env()
+  if cfg.enable_auth_manager:
+    ensure_auth_manager_registered()
   model = model_override if model_override is not None else _build_model(cfg)
+  registry_tools, registry_agents = build_registry_resources(cfg)
   tools: list[Any] = [
       *build_local_tools(cfg),
       *_build_mcp_toolsets(cfg),
+      *registry_tools,
   ]
-  sub_agents = _build_peer_agents(cfg)
+  sub_agents = [*_build_peer_agents(cfg), *registry_agents]
 
   return Agent(
       name=cfg.agent_id,

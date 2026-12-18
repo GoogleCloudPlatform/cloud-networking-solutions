@@ -41,6 +41,7 @@ from .agent import build_agent
 from .auth import build_async_http_client
 from .auth import extract_trace_headers
 from .auth import get_auth_headers
+from .auth import is_metadata_url
 from .auth import summarize_auth_header
 from .config import AgentConfig
 from .config import AuthMode
@@ -178,8 +179,10 @@ def _probe_tls_sync(host: str, port: int, cafile: str | None) -> dict[str, Any]:
   last_exc: Exception | None = None
   for attempt in range(2):
     try:
-      with socket.create_connection((host, port), timeout=10.0) as sock:
-        with ctx.wrap_socket(sock, server_hostname=host) as ssock:
+      with (
+          socket.create_connection((host, port), timeout=10.0) as sock,
+          ctx.wrap_socket(sock, server_hostname=host) as ssock,
+      ):
           cert = ssock.getpeercert() or {}
           return {
               "destination": f"{host}:{port}",
@@ -232,8 +235,11 @@ def create_app(
             "diag": cfg.enable_diag,
             "a2a": cfg.enable_a2a,
             "http_tool": cfg.enable_http_tool,
+            "auth_manager": cfg.enable_auth_manager,
             "mcp_endpoints": len(cfg.mcp_endpoints),
             "peer_agents": len(cfg.peer_agents),
+            "registry_mcp_servers": len(cfg.agent_registry_mcp_servers),
+            "registry_agents": len(cfg.agent_registry_agents),
         },
     })
 
@@ -361,6 +367,16 @@ def create_app(
         mcp_url = cfg.resolve_mcp_url(target)
       except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
+      if mcp_url not in {ep.url for ep in cfg.mcp_endpoints}:
+        return JSONResponse(
+            {
+                "error": (
+                    "target must match a configured MCP_URL endpoint; "
+                    "use /diag/egress for ad-hoc URLs"
+                )
+            },
+            status_code=400,
+        )
 
       try:
         auth_headers = await asyncio.to_thread(
@@ -370,6 +386,7 @@ def create_app(
             audience=cfg.mcp_audience,
             invoker_sa=cfg.mcp_invoker_sa,
             bearer_token=cfg.mcp_bearer_token,
+            bind_id_token=cfg.oidc_bind_id_token,
         )
       except Exception as exc:  # noqa: BLE001 - return exact auth error
         return JSONResponse(
@@ -430,6 +447,20 @@ def create_app(
         return JSONResponse(
             {"error": "url must be http(s)://host/..."}, status_code=400
         )
+      if is_metadata_url(probe.url):
+        return JSONResponse(
+            {"error": "requests to metadata or link-local addresses are not allowed"},
+            status_code=400,
+        )
+      if any(k.lower() == "metadata-flavor" for k in probe.headers):
+        return JSONResponse(
+            {"error": "Metadata-Flavor header is not allowed"}, status_code=400
+        )
+      if probe.auth != "none" and parsed.scheme != "https":
+        return JSONResponse(
+            {"error": "authenticated egress probes require https://"},
+            status_code=400,
+        )
 
       try:
         auth_headers = await asyncio.to_thread(
@@ -439,6 +470,7 @@ def create_app(
             audience=probe.audience,
             invoker_sa=cfg.mcp_invoker_sa,
             bearer_token=cfg.mcp_bearer_token,
+            bind_id_token=cfg.oidc_bind_id_token,
         )
       except Exception as exc:  # noqa: BLE001 - return exact auth error
         return JSONResponse(

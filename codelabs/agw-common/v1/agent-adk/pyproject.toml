@@ -9,7 +9,7 @@ description = "Shared, env-driven ADK 2.x agent for Google Cloud Agent Gateway c
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
 dependencies = [
-  "google-adk[mcp,a2a]==2.16.1",
+  "google-adk[mcp,a2a,agent-identity]==2.16.1",
   "google-auth>=2.47,<3",
   "google-genai>=2.34,<4",
   "httpx>=0.27,<1",
@@ -38,6 +38,7 @@ include = ["app*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 markers = [
   "integration: tests that call a live Gemini endpoint (skipped by default)",
@@ -47,3 +48,12 @@ markers = [
 line-length = 88
 indent-width = 2
 target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "SIM", "FURB", "RUF", "BLE"]
+
+[tool.ruff.lint.isort]
+force-single-line = true
+force-sort-within-sections = true
+order-by-type = false
+known-first-party = ["app"]

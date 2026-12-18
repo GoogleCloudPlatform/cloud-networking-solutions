@@ -20,11 +20,6 @@ import base64
 from collections.abc import AsyncGenerator
 import json
 
-from app import server as server_mod
-from app.agent import build_agent
-from app.config import AgentConfig
-from app.server import create_app
-from app.server import extract_prompt
 from google.adk.models.base_llm import BaseLlm
 from google.adk.models.llm_response import LlmResponse
 from google.genai import types
@@ -32,6 +27,12 @@ import httpx
 from pydantic import PrivateAttr
 import pytest
 from starlette.testclient import TestClient
+
+from app import server as server_mod
+from app.agent import build_agent
+from app.config import AgentConfig
+from app.server import create_app
+from app.server import extract_prompt
 
 
 class FakeLlm(BaseLlm):
@@ -218,5 +219,22 @@ def test_diag_egress_and_mcp_forward_trace_headers(
   # Bad scheme rejected with 400.
   assert (
       client.post("/diag/egress", json={"url": "ftp://example.com"}).status_code
+      == 400
+  )
+  # Metadata/link-local targets, Metadata-Flavor header, and plaintext auth rejected.
+  for bad_payload in (
+      {"url": "http://169.254.169.254/computeMetadata/v1/"},
+      {"url": "http://metadata.google.internal./computeMetadata/v1/"},
+      {"url": "https://example.com", "headers": {"Metadata-Flavor": "Google"}},
+      {"url": "http://example.com", "auth": "oidc"},
+  ):
+    assert client.post("/diag/egress", json=bad_payload).status_code == 400
+
+  # Unconfigured raw URL in /diag/mcp rejected with 400 (no credential forwarding).
+  assert (
+      client.post(
+          "/diag/mcp",
+          json={"target": "https://unconfigured.example.com/mcp", "payload": {}},
+      ).status_code
       == 400
   )

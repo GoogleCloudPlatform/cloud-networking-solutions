@@ -19,13 +19,14 @@ from __future__ import annotations
 import base64
 import json
 
+import httpx
+import pytest
+
 from app import tools as tools_mod
 from app.auth import extract_trace_headers
 from app.auth import get_auth_headers
 from app.auth import summarize_auth_header
 from app.config import AgentConfig
-import httpx
-import pytest
 
 
 def _tool_map(cfg: AgentConfig) -> dict[str, object]:
@@ -71,6 +72,8 @@ async def test_fetch_url_gated_and_validates_scheme(
 
   bad = await fetch_url("file:///etc/passwd")
   assert bad["error"] == "ValueError"
+  meta = await fetch_url("http://169.254.169.254/computeMetadata/v1/")
+  assert meta["error"] == "ValueError"
 
   seen_headers: dict[str, str] = {}
 
@@ -116,6 +119,11 @@ def test_extract_trace_headers() -> None:
 
 def test_summarize_auth_header_redacts_token_and_keeps_safe_claims() -> None:
   assert summarize_auth_header(None) == {"present": False}
+  assert summarize_auth_header("raw-secret-no-space") == {
+      "present": True,
+      "scheme": "unknown",
+      "format": "empty",
+  }
   assert summarize_auth_header("Bearer not-a-jwt") == {
       "present": True,
       "scheme": "Bearer",

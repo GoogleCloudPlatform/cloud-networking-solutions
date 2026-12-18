@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime
-from datetime import timezone
+from datetime import UTC
 import os
 import socket
 from typing import Any
@@ -28,6 +28,7 @@ import httpx
 from pydantic import BaseModel
 
 from .auth import build_async_http_client
+from .auth import is_metadata_url
 from .config import AgentConfig
 
 _MAX_FETCH_SNIPPET = 1000
@@ -112,7 +113,7 @@ def build_local_tools(config: AgentConfig) -> list[Callable[..., Any]]:
         tag=tag,
         agent=config.agent_name,
         runtime=config.runtime,
-        timestamp_utc=datetime.now(timezone.utc).isoformat(),
+        timestamp_utc=datetime.now(UTC).isoformat(),
     ).model_dump()
 
   tools: list[Callable[..., Any]] = [whoami, echo_check]
@@ -138,6 +139,12 @@ def build_local_tools(config: AgentConfig) -> list[Callable[..., Any]]:
             url=url,
             error="ValueError",
             details="URL must start with http:// or https:// and include a host.",
+        ).model_dump(exclude_none=True)
+      if is_metadata_url(url):
+        return FetchUrlResult(
+            url=url,
+            error="ValueError",
+            details="Requests to metadata or link-local addresses are not allowed.",
         ).model_dump(exclude_none=True)
 
       async with build_async_http_client(

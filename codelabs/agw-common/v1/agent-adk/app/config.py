@@ -51,6 +51,18 @@ def parse_bool(raw: str | None, *, default: bool = False) -> bool:
   raise ValueError(f"Invalid boolean value: {raw!r} (expected true/false)")
 
 
+def parse_optional_bool(raw: str | None) -> bool | None:
+  """Parse an optional boolean env var, returning None when unset or blank."""
+  if raw is None or not raw.strip():
+    return None
+  return parse_bool(raw)
+
+
+def parse_csv(raw: str) -> tuple[str, ...]:
+  """Parse a comma-separated list into trimmed, non-empty strings."""
+  return tuple(item.strip() for item in raw.split(",") if item.strip())
+
+
 def normalize_agent_id(raw: str) -> str:
   """Convert a display/service name (e.g. 'agent-alice') into a valid ADK ID."""
   cleaned = _NON_IDENT_RE.sub("_", raw.strip()).strip("_")
@@ -222,6 +234,14 @@ class AgentConfig(BaseModel):
 
   peer_agents: tuple[PeerAgent, ...] = ()
   peer_auth_mode: AuthMode = "none"
+  oidc_bind_id_token: bool | None = None
+  enable_auth_manager: bool = False
+
+  agent_registry_project: str = ""
+  agent_registry_location: str = "global"
+  agent_registry_mcp_servers: tuple[str, ...] = ()
+  agent_registry_agents: tuple[str, ...] = ()
+  agent_registry_continue_uri: str = ""
 
   enable_diag: bool = False
   enable_a2a: bool = False
@@ -256,6 +276,18 @@ class AgentConfig(BaseModel):
   def _check_retries(cls, value: int) -> int:
     if value < 0:
       raise ValueError(f"HTTP_RETRIES must be >= 0, got {value}")
+    return value
+
+  @field_validator("agent_registry_continue_uri")
+  @classmethod
+  def _check_continue_uri(cls, value: str) -> str:
+    if not value:
+      return value
+    parsed = urlparse(value)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+      raise ValueError(
+          f"AGENT_REGISTRY_CONTINUE_URI must be http(s)://host/..., got {value!r}"
+      )
     return value
 
   def build_instruction(self) -> str:
@@ -352,6 +384,27 @@ class AgentConfig(BaseModel):
             default="none",
             var_name="PEER_AUTH_MODE",
         ),
+        oidc_bind_id_token=parse_optional_bool(src.get("OIDC_BIND_ID_TOKEN")),
+        enable_auth_manager=parse_bool(
+            src.get("ENABLE_AUTH_MANAGER"), default=False
+        ),
+        agent_registry_project=(
+            src.get("AGENT_REGISTRY_PROJECT", "").strip()
+            or src.get("GOOGLE_CLOUD_PROJECT", "").strip()
+        ),
+        agent_registry_location=(
+            src.get("AGENT_REGISTRY_LOCATION", "").strip()
+            or src.get("REGION", "").strip()
+            or src.get("GOOGLE_CLOUD_LOCATION", "").strip()
+            or "global"
+        ),
+        agent_registry_mcp_servers=parse_csv(
+            src.get("AGENT_REGISTRY_MCP_SERVERS", "")
+        ),
+        agent_registry_agents=parse_csv(src.get("AGENT_REGISTRY_AGENTS", "")),
+        agent_registry_continue_uri=src.get(
+            "AGENT_REGISTRY_CONTINUE_URI", ""
+        ).strip(),
         enable_diag=parse_bool(src.get("ENABLE_DIAG"), default=False),
         enable_a2a=parse_bool(src.get("ENABLE_A2A"), default=False),
         a2a_public_url=src.get("A2A_PUBLIC_URL", "").strip(),
