@@ -18,10 +18,6 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 
-from app import agent as agent_mod
-from app.agent import build_agent
-from app.config import AgentConfig
-from app.config import DEFAULT_GEMINI_MODEL
 from google.adk.models import Gemini
 from google.adk.models.base_llm import BaseLlm
 from google.adk.models.llm_response import LlmResponse
@@ -30,6 +26,12 @@ from google.adk.tools.mcp_tool import McpToolset
 from google.genai import types
 from pydantic import PrivateAttr
 import pytest
+
+from app import agent as agent_mod
+from app import auth as auth_mod
+from app.agent import build_agent
+from app.config import AgentConfig
+from app.config import DEFAULT_GEMINI_MODEL
 
 
 class FakeLlm(BaseLlm):
@@ -138,3 +140,66 @@ async def test_runner_dispatches_echo_check(
   finals = [ev for ev in events if ev.is_final_response()]
   assert finals
   assert finals[-1].content.parts[0].text == "echoed ping"
+
+
+def test_build_agent_auth_manager_and_registry_hooks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+  reg_calls: list[bool] = []
+  monkeypatch.setattr(
+      agent_mod, "ensure_auth_manager_registered", lambda: reg_calls.append(True)
+  )
+
+  def _stub_tool() -> str:
+    return "ok"
+
+  monkeypatch.setattr(
+      agent_mod,
+      "build_registry_resources",
+      lambda cfg: (
+          [_stub_tool] if cfg.agent_registry_mcp_servers else [],
+          [],
+      ),
+  )
+
+  cfg_off = AgentConfig.from_env({"AGENT_NAME": "agent-alice"})
+  build_agent(cfg_off)
+  assert reg_calls == []
+
+  cfg_on = AgentConfig.from_env({
+      "AGENT_NAME": "agent-alice",
+      "GOOGLE_CLOUD_PROJECT": "proj-a",
+      "ENABLE_AUTH_MANAGER": "true",
+      "AGENT_REGISTRY_MCP_SERVERS": "crm-mcp",
+  })
+  adk_agent = build_agent(cfg_on)
+  assert reg_calls == [True]
+  assert _stub_tool in adk_agent.tools
+
+
+def test_get_auth_headers_bind_id_token(monkeypatch: pytest.MonkeyPatch) -> None:
+  import google.auth.transport.requests
+  import google.oauth2.id_token
+
+  calls: list[tuple[str, dict[str, object]]] = []
+
+  def _fake_fetch(_req: object, aud: str, **kwargs: object) -> str:
+    calls.append((aud, dict(kwargs)))
+    return "tok-123"
+
+  monkeypatch.setattr(google.oauth2.id_token, "fetch_id_token", _fake_fetch)
+  monkeypatch.setattr(google.auth.transport.requests, "Request", object)
+
+  auth_mod.get_auth_headers("oidc", "https://mcp.example.com/mcp")
+  auth_mod.get_auth_headers(
+      "oidc", "https://mcp.example.com/mcp", bind_id_token=False
+  )
+  auth_mod.get_auth_headers(
+      "oidc", "https://mcp.example.com/mcp", bind_id_token=True
+  )
+
+  assert calls == [
+      ("https://mcp.example.com", {}),
+      ("https://mcp.example.com", {"bind_id_token": False}),
+      ("https://mcp.example.com", {"bind_id_token": True}),
+  ]

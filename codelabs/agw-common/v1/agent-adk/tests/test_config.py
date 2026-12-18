@@ -16,15 +16,18 @@
 
 from __future__ import annotations
 
+import pytest
+
 from app.config import AgentConfig
 from app.config import DEFAULT_GEMINI_MODEL
 from app.config import detect_runtime
 from app.config import normalize_agent_id
 from app.config import parse_bool
+from app.config import parse_csv
 from app.config import parse_kv_headers
 from app.config import parse_mcp_endpoints
+from app.config import parse_optional_bool
 from app.config import parse_peer_agents
-import pytest
 
 
 def test_defaults_are_all_optional_features_off() -> None:
@@ -38,6 +41,11 @@ def test_defaults_are_all_optional_features_off() -> None:
   assert cfg.enable_http_tool is False
   assert cfg.mcp_endpoints == ()
   assert cfg.peer_agents == ()
+  assert cfg.oidc_bind_id_token is None
+  assert cfg.enable_auth_manager is False
+  assert cfg.agent_registry_mcp_servers == ()
+  assert cfg.agent_registry_agents == ()
+  assert cfg.agent_registry_continue_uri == ""
   assert cfg.extra_headers == {}
 
 
@@ -73,6 +81,57 @@ def test_parse_bool() -> None:
   assert parse_bool("0") is False
   with pytest.raises(ValueError):
     parse_bool("maybe")
+
+
+def test_parse_optional_bool_and_csv() -> None:
+  assert parse_optional_bool(None) is None
+  assert parse_optional_bool("") is None
+  assert parse_optional_bool("   ") is None
+  assert parse_optional_bool("true") is True
+  assert parse_optional_bool("FALSE") is False
+  with pytest.raises(ValueError):
+    parse_optional_bool("maybe")
+
+  assert parse_csv("") == ()
+  assert parse_csv(" , ") == ()
+  assert parse_csv("srv-a, srv-b , ,srv-c") == ("srv-a", "srv-b", "srv-c")
+
+
+def test_agent_registry_location_precedence_and_continue_uri() -> None:
+  assert AgentConfig.from_env({}).agent_registry_location == "global"
+  assert (
+      AgentConfig.from_env(
+          {"GOOGLE_CLOUD_LOCATION": "us-east1"}
+      ).agent_registry_location
+      == "us-east1"
+  )
+  assert (
+      AgentConfig.from_env({
+          "REGION": "us-central1",
+          "GOOGLE_CLOUD_LOCATION": "us-east1",
+      }).agent_registry_location
+      == "us-central1"
+  )
+  assert (
+      AgentConfig.from_env({
+          "AGENT_REGISTRY_LOCATION": "europe-west1",
+          "REGION": "us-central1",
+          "GOOGLE_CLOUD_LOCATION": "us-east1",
+      }).agent_registry_location
+      == "europe-west1"
+  )
+
+  cfg = AgentConfig.from_env({
+      "GOOGLE_CLOUD_PROJECT": "proj-default",
+      "AGENT_REGISTRY_CONTINUE_URI": "https://app.example.com/callback",
+  })
+  assert cfg.agent_registry_project == "proj-default"
+  assert cfg.agent_registry_continue_uri == "https://app.example.com/callback"
+
+  with pytest.raises(ValueError, match="AGENT_REGISTRY_CONTINUE_URI"):
+    AgentConfig.from_env({"AGENT_REGISTRY_CONTINUE_URI": "ftp://bad.example.com"})
+  with pytest.raises(ValueError, match="AGENT_REGISTRY_CONTINUE_URI"):
+    AgentConfig.from_env({"AGENT_REGISTRY_CONTINUE_URI": "not-a-url"})
 
 
 def test_parse_mcp_endpoints_single_named_and_query_string() -> None:

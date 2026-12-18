@@ -24,8 +24,8 @@ from .config import AgentConfig
 from .config import DEFAULT_GEMINI_MODEL
 
 __all__ = [
-    "AgentConfig",
     "DEFAULT_GEMINI_MODEL",
+    "AgentConfig",
     "agent",
     "build_agent",
     "root_agent",

@@ -16,10 +16,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
+from collections.abc import AsyncGenerator
+from collections.abc import Generator
 from collections.abc import Mapping
+import ipaddress
 import json
 import os
+import ssl
+import threading
 from typing import Any
 from urllib.parse import urlparse
 
@@ -30,11 +36,123 @@ from .config import AuthMode
 _CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 _TRACE_HEADER_NAMES = ("traceparent", "tracestate", "x-cloud-trace-context")
 _SAFE_JWT_CLAIMS = ("iss", "sub", "aud", "azp", "email", "exp", "iat")
+_KNOWN_AUTH_SCHEMES = frozenset({
+    "basic",
+    "bearer",
+    "digest",
+    "mtls",
+    "negotiate",
+    "oauth",
+})
+_METADATA_HOSTS = frozenset({
+    "metadata",
+    "metadata.goog",
+    "metadata.google.internal",
+})
+_auth_manager_lock = threading.Lock()
+_auth_manager_registered = False
 
 
-def ca_verify() -> str | bool:
-  """Return the custom CA bundle path if configured, else True."""
-  return os.environ.get("SSL_CERT_FILE") or True
+def ensure_auth_manager_registered() -> bool:
+  """Register ADK's GcpAuthProvider with CredentialManager once (thread-safe).
+
+  Returns:
+    True if this call performed the registration, False if already registered.
+  """
+  global _auth_manager_registered
+  if _auth_manager_registered:
+    return False
+  with _auth_manager_lock:
+    if _auth_manager_registered:
+      return False
+    from google.adk.auth.credential_manager import CredentialManager
+    from google.adk.integrations.agent_identity import GcpAuthProvider
+
+    CredentialManager.register_auth_provider(GcpAuthProvider())
+    _auth_manager_registered = True
+    return True
+
+
+def is_googleapis_url(url: str) -> bool:
+  """Return True if the URL host is googleapis.com or a subdomain."""
+  host = (urlparse(url).hostname or "").lower()
+  return host == "googleapis.com" or host.endswith(".googleapis.com")
+
+
+def is_metadata_url(url: str) -> bool:
+  """Return True if the URL targets a cloud metadata or link-local host."""
+  host = (urlparse(url).hostname or "").rstrip(".").lower()
+  if not host:
+    return False
+  if host in _METADATA_HOSTS:
+    return True
+  try:
+    addr = ipaddress.ip_address(host.split("%", 1)[0])
+  except ValueError:
+    return False
+  return addr.is_link_local or str(addr) == "fd00:ec2::254"
+
+
+def ca_verify() -> ssl.SSLContext | bool:
+  """Return an SSLContext for SSL_CERT_FILE if configured, else True."""
+  ca_file = os.environ.get("SSL_CERT_FILE")
+  if ca_file:
+    return ssl.create_default_context(cafile=ca_file)
+  return True
+
+
+class DynamicHeaderAuth(httpx.Auth):
+  """Attach fresh auth and extra headers to outbound HTTP requests."""
+
+  def __init__(
+      self,
+      *,
+      mode: AuthMode,
+      target_url: str | None = None,
+      extra_headers: Mapping[str, str] | None = None,
+      invoker_sa: str = "",
+      bearer_token: str = "",
+      bind_id_token: bool | None = None,
+      skip_googleapis: bool = False,
+  ) -> None:
+    self._mode = mode
+    self._target_url = target_url
+    self._extra_headers = dict(extra_headers) if extra_headers else {}
+    self._invoker_sa = invoker_sa
+    self._bearer_token = bearer_token
+    self._bind_id_token = bind_id_token
+    self._skip_googleapis = skip_googleapis
+
+  def _resolve(self, request_url: str) -> dict[str, str]:
+    headers = dict(self._extra_headers)
+    url = self._target_url or request_url
+    if self._skip_googleapis and is_googleapis_url(url):
+      return headers
+    headers.update(
+        get_auth_headers(
+            self._mode,
+            url,
+            invoker_sa=self._invoker_sa,
+            bearer_token=self._bearer_token,
+            bind_id_token=self._bind_id_token,
+        )
+    )
+    return headers
+
+  def sync_auth_flow(
+      self, request: httpx.Request
+  ) -> Generator[httpx.Request, httpx.Response, None]:
+    for key, value in self._resolve(str(request.url)).items():
+      request.headers[key] = value
+    yield request
+
+  async def async_auth_flow(
+      self, request: httpx.Request
+  ) -> AsyncGenerator[httpx.Request, httpx.Response]:
+    headers = await asyncio.to_thread(self._resolve, str(request.url))
+    for key, value in headers.items():
+      request.headers[key] = value
+    yield request
 
 
 def build_async_http_client(
@@ -65,6 +183,7 @@ def get_auth_headers(
     audience: str = "",
     invoker_sa: str = "",
     bearer_token: str = "",
+    bind_id_token: bool | None = None,
 ) -> dict[str, str]:
   """Build an Authorization header dict for the requested auth mode."""
   if mode == "none":
@@ -81,7 +200,12 @@ def get_auth_headers(
 
     aud = audience or default_audience(target_url)
     req = google.auth.transport.requests.Request()
-    token = google.oauth2.id_token.fetch_id_token(req, aud)
+    if bind_id_token is None:
+      token = google.oauth2.id_token.fetch_id_token(req, aud)
+    else:
+      token = google.oauth2.id_token.fetch_id_token(
+          req, aud, bind_id_token=bind_id_token
+      )
     return {"Authorization": f"Bearer {token}"}
 
   if mode == "impersonate":
@@ -140,8 +264,9 @@ def summarize_auth_header(value: str | None) -> dict[str, Any]:
   """
   if not value:
     return {"present": False}
-  parts = value.strip().split(" ", 1)
-  scheme = parts[0]
+  parts = value.strip().split(None, 1)
+  raw_scheme = parts[0] if parts else ""
+  scheme = raw_scheme if raw_scheme.lower() in _KNOWN_AUTH_SCHEMES else "unknown"
   if len(parts) < 2 or not parts[1]:
     return {"present": True, "scheme": scheme, "format": "empty"}
 
