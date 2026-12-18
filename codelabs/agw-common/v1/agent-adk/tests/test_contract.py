@@ -177,6 +177,7 @@ def test_v1_deploy_runtime_config_contract(
           "OIDC_BIND_ID_TOKEN": "false",
           "ENABLE_AUTH_MANAGER": "true",
           "AGENT_REGISTRY_MCP_SERVERS": "crm",
+          "GOOGLE_API_ENABLE_RUNTIME_BOUND_TOKEN": "false",
       },
       staging_bucket="my-bucket",
       display_name="agent-carol",
@@ -191,6 +192,7 @@ def test_v1_deploy_runtime_config_contract(
   assert base_cfg["env_vars"]["OIDC_BIND_ID_TOKEN"] == "false"
   assert base_cfg["env_vars"]["ENABLE_AUTH_MANAGER"] == "true"
   assert base_cfg["env_vars"]["AGENT_REGISTRY_MCP_SERVERS"] == "crm"
+  assert base_cfg["env_vars"]["GOOGLE_API_ENABLE_RUNTIME_BOUND_TOKEN"] == "false"
 
   gw_cfg, use_beta_gw = deploy_mod.build_deploy_config(
       {

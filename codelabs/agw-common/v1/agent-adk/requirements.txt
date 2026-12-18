@@ -1,7 +1,7 @@
 # Pinned ADK 2.x release with MCP, A2A, and Agent Identity extras.
-# Direct imports are listed with bounds aligned to google-adk 2.16.1.
-google-adk[mcp,a2a,agent-identity]==2.16.1
-google-auth>=2.47,<3
+# Direct imports are listed with bounds aligned to google-adk 2.17.1.
+google-adk[mcp,a2a,agent-identity]==2.17.1
+google-auth>=2.62,<3
 google-genai>=2.34,<4
 httpx>=0.27,<1
 pydantic>=2.12,<3
