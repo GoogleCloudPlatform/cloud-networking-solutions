@@ -36,10 +36,10 @@ from app.runtime_app import AgwRuntimeApp
 
 # Keep these aligned with requirements.txt and pyproject.toml.
 RUNTIME_REQUIREMENTS = [
-    "google-adk[mcp,a2a,agent-identity]==2.16.1",
-    "google-cloud-agentplatform[agent_engines]==2.12.0",
+    "google-adk[mcp,a2a,agent-identity]==2.17.1",
+    "google-cloud-agentplatform[agent_engines]==2.13.0",
     "cloudpickle>=3.0,<4.0",
-    "google-auth>=2.47,<3",
+    "google-auth>=2.62,<3",
     "google-genai>=2.34,<4",
     "httpx>=0.27,<1",
     "pydantic>=2.12,<3",
@@ -72,6 +72,7 @@ FORWARDED_ENV_VARS = (
     "EXTRA_HEADERS",
     "HTTP_RETRIES",
     "HTTP_TIMEOUT",
+    "GOOGLE_API_ENABLE_RUNTIME_BOUND_TOKEN",
     "GOOGLE_API_PREVENT_AGENT_TOKEN_SHARING_FOR_GCP_SERVICES",
 )
 

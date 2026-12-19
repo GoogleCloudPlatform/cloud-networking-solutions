@@ -255,7 +255,8 @@ prints `EFFECTIVE_IDENTITY` and records it in `--metadata-file`):
 | `AGENT_IDENTITY_TYPE` | Sets `identity_type` (for example `AGENT_IDENTITY`). Auto-defaults to `AGENT_IDENTITY` whenever a gateway is set. |
 | `AGENT_GATEWAY` | Full egress Agent Gateway resource name (`agent_to_anywhere_config`). |
 | `AGENT_INGRESS_GATEWAY` | Full ingress Agent Gateway resource name (`client_to_agent_config`). |
-| `GOOGLE_API_PREVENT_AGENT_TOKEN_SHARING_FOR_GCP_SERVICES` | Forwarded to the deployed Agent Runtime when set. |
+| `GOOGLE_API_ENABLE_RUNTIME_BOUND_TOKEN` | Forwarded to the deployed Agent Runtime when set (primary `google-auth` flag; set to `false` to disable runtime-bound tokens). |
+| `GOOGLE_API_PREVENT_AGENT_TOKEN_SHARING_FOR_GCP_SERVICES` | Forwarded when set (deprecated fallback; prefer `GOOGLE_API_ENABLE_RUNTIME_BOUND_TOKEN`). |
 
 When deploying with `AGENT_IDENTITY_TYPE=AGENT_IDENTITY` (or a gateway), prepend
 `principal://` to `EFFECTIVE_IDENTITY` and grant it `roles/aiplatform.user`
