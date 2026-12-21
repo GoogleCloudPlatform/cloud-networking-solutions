@@ -15,8 +15,9 @@
 # Version History:
 # v1.0.3
 
-import sys
+import asyncio
 import os
+import sys
 
 #
 try:
@@ -28,8 +29,41 @@ from typing import Any, Dict, Optional
 import google.auth
 import google.auth.transport.requests
 from google.adk.agents import LlmAgent
+from google.adk.models.google_llm import Gemini as _AdkGemini
 from google.adk.tools import McpToolset
 from google.adk.tools.mcp_tool import StreamableHTTPConnectionParams
+from google.genai import Client as _GenaiClient
+from pydantic import PrivateAttr as _PrivateAttr
+
+
+class GlobalGemini(_AdkGemini):
+  """Routes Gemini 3.8 calls to locations/global while handling ADK per-turn event loops."""
+
+  _custom_client: _GenaiClient | None = _PrivateAttr(default=None)
+  _client_loop: object = _PrivateAttr(default=None)
+
+  @property
+  def api_client(self) -> _GenaiClient:
+    try:
+      loop = asyncio.get_running_loop()
+    except RuntimeError:
+      loop = None
+    if (
+        self._custom_client is None
+        or self._client_loop is not loop
+        or (loop is not None and loop.is_closed())
+    ):
+      proj = (
+          os.environ.get('GOOGLE_CLOUD_PROJECT')
+          or os.environ.get('AGENT_PROJECT_ID')
+      )
+      self._custom_client = _GenaiClient(
+          vertexai=True,
+          project=proj,
+          location='global',
+      )
+      self._client_loop = loop
+    return self._custom_client
 
 
 def get_auth_headers(context: Optional[Any] = None) -> Dict[str, str]:
@@ -91,7 +125,7 @@ bigquery_mcp_tools = McpToolset(
 # Define Standalone DJ Root Agent utilizing BQ MCP tools
 dj_root_agent = LlmAgent(
     name='dj_root_agent',
-    model='gemini-2.5-flash',
+    model=GlobalGemini(model='gemini-3.8-flash'),
     instruction=(
         'You are a dj (disc jockey) management assistant. Assist users querying'
         ' the BigQuery database using your tools. You MUST use the BigQuery'
