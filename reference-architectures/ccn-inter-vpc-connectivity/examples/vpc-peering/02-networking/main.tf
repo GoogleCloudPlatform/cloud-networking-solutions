@@ -12,28 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# See ../../../modules/networking/variables.tf for optional region, subnet, CGN/PUPI, and MTU overrides.
 module "networking" {
-  source             = "../../../modules/networking/"
-  organization_id    = var.organization_id
-  billing_account_id = var.billing_account_id
-  prefix             = var.prefix
-  enable_vpc_peering = true
+  source = "../../../modules/networking"
 
-  # enable_on_prem_cgn        = var.enable_on_prem_cgn
-  # enable_on_prem_pupi       = var.enable_on_prem_pupi
-  # enable_prod_app1_cgn      = var.enable_prod_app1_cgn
-  # enable_prod_app1_pupi     = var.enable_prod_app1_pupi
-  # enable_prod_app2_cgn      = var.enable_prod_app2_cgn
-  # enable_prod_app2_pupi     = var.enable_prod_app2_pupi
-  # on_prem_base_subnets      = var.on_prem_base_subnets
-  # on_prem_cgn_subnets       = var.on_prem_cgn_subnets
-  # on_prem_pupi_subnets      = var.on_prem_pupi_subnets
-  # prod_transit_vpc_subnets  = var.prod_transit_vpc_subnets
-  # prod_services_vpc_subnets = var.prod_services_vpc_subnets
-  # prod_app1_base_subnets    = var.prod_app1_base_subnets
-  # prod_app1_cgn_subnets     = var.prod_app1_cgn_subnets
-  # prod_app1_pupi_subnets    = var.prod_app1_pupi_subnets
-  # prod_app2_base_subnets    = var.prod_app2_base_subnets
-  # prod_app2_cgn_subnets     = var.prod_app2_cgn_subnets
-  # prod_app2_pupi_subnets    = var.prod_app2_pupi_subnets
+  organization_id     = var.organization_id
+  billing_account_id  = var.billing_account_id
+  prefix              = var.prefix
+  deletion_protection = var.deletion_protection
+  enable_vpc_peering  = true
 }

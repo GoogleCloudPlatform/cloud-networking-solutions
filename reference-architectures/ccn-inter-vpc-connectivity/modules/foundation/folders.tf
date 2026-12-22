@@ -68,13 +68,3 @@ module "dev_level3_folders" {
 # Note: google_org_policy_policy fails when deploying with personal ADC credentials
 # (requires Service Account impersonation or user_project_override).
 # Run the gcloud command emitted by the `org_policy_reset_command` output instead.
-/*
-resource "google_org_policy_policy" "reset_compute_restrictVpnPeerIPs" {
-  name   = "${module.base_folder.id}/policies/compute.restrictVpnPeerIPs"
-  parent = module.base_folder.id
-
-  spec {
-    reset = true
-  }
-}
-*/

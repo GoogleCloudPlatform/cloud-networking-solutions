@@ -17,9 +17,9 @@ locals {
     for vpc_key, cfg in local.vpc_subnets : {
       for region in toset([for s in cfg.subnets : s.subnet_region]) : "${vpc_key}-${region}" => {
         project_id  = cfg.project_id
-        network     = module.vpcs[vpc_key].network.self_link
+        network     = module.vpcs[vpc_key].network_self_link
         region      = region
-        router_name = "${cfg.network_name}-nat-cr-${region}"
+        router_name = "router-nat-${cfg.network_name}-${region}"
         nat_name    = "${cfg.network_name}-nat-${region}"
       }
     }

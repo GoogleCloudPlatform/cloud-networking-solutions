@@ -33,7 +33,7 @@ output "subnets" {
 }
 
 output "prod_service_project_ids" {
-  description = "The IDs of the Production service projects."
+  description = "Map of production service project keys (app1, app2, app3) to their project IDs."
   value       = module.networking.prod_service_project_ids
 }
 
@@ -42,9 +42,40 @@ output "project_ids" {
   value       = module.networking.project_ids
 }
 
+output "vpn_routers" {
+  description = "Map of HA VPN BGP Cloud Routers keyed by logical router key."
+  value       = module.networking.vpn_routers
+}
+
+output "vpn_gateways" {
+  description = "Map of HA VPN gateway self-links keyed by logical link key."
+  value       = module.networking.vpn_gateways
+}
+
+output "vpn_tunnels" {
+  description = "Map of HA VPN tunnel names and self-links keyed by logical link key (marked sensitive because vpn_ha marks tunnel_self_links sensitive)."
+  sensitive   = true
+  value       = module.networking.vpn_tunnels
+}
+
+output "cloud_nat_routers" {
+  description = "Map of dedicated Cloud NAT routers and NAT gateway names keyed by '<vpc_key>-<region>'."
+  value       = module.networking.cloud_nat_routers
+}
+
 output "ncc_hub_id" {
   description = "The ID of the Production NCC Hub (null if enable_ncc is false)."
   value       = module.networking.ncc_hub_id
+}
+
+output "ncc_vpc_spokes" {
+  description = "Map of NCC VPC spoke names to their IDs (empty if enable_ncc is false)."
+  value       = module.networking.ncc_vpc_spokes
+}
+
+output "ncc_hybrid_spokes" {
+  description = "Map of NCC hybrid VPN spoke names to their IDs (empty if enable_ncc is false)."
+  value       = module.networking.ncc_hybrid_spokes
 }
 
 output "vpc_peerings" {
@@ -60,6 +91,16 @@ output "hierarchical_firewall_policy_id" {
 output "network_firewall_policies" {
   description = "Map of Global Network Firewall Policy names keyed by VPC."
   value       = module.networking.network_firewall_policies
+}
+
+output "network_firewall_policy_ids" {
+  description = "Map of Global Network Firewall Policy IDs keyed by VPC."
+  value       = module.networking.network_firewall_policy_ids
+}
+
+output "firewall_secure_tag_keys" {
+  description = "Map of Firewall Secure Tag key IDs (tagKeys/<id>) for quarantine and workload."
+  value       = module.networking.firewall_secure_tag_keys
 }
 
 output "firewall_secure_tags" {

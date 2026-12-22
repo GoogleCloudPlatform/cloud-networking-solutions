@@ -16,6 +16,7 @@ variable "prefix" {
   description = "Prefix for folders and projects."
   type        = string
   default     = "lab"
+  nullable    = false
 
   validation {
     condition     = can(regex("^[a-z0-9]{1,7}$", var.prefix))
@@ -23,10 +24,11 @@ variable "prefix" {
   }
 }
 
-# Organization ID, required for creating the service projects
+# Organization ID, required for creating the service projects and org-scoped firewall secure tags
 variable "organization_id" {
   description = "The organization ID."
   type        = string
+  nullable    = false
 
   validation {
     condition     = can(regex("^\\d+$", var.organization_id))
@@ -38,6 +40,7 @@ variable "organization_id" {
 variable "billing_account_id" {
   description = "The ID of the billing account to associate projects with."
   type        = string
+  nullable    = false
 
   validation {
     condition     = can(regex("^[0-9A-Fa-f]{6}-[0-9A-Fa-f]{6}-[0-9A-Fa-f]{6}$", var.billing_account_id))
@@ -50,12 +53,14 @@ variable "enable_on_prem_cgn" {
   description = "Enable CGN subnets for on-prem VPC."
   type        = bool
   default     = true
+  nullable    = false
 }
 
 variable "enable_on_prem_pupi" {
   description = "Enable PUPI subnets for on-prem VPC."
   type        = bool
   default     = true
+  nullable    = false
 }
 
 # CGN and PUPI subnets for App 1 VPC
@@ -63,12 +68,14 @@ variable "enable_prod_app1_cgn" {
   description = "Enable CGN subnets for App 1 VPC."
   type        = bool
   default     = true
+  nullable    = false
 }
 
 variable "enable_prod_app1_pupi" {
   description = "Enable PUPI subnets for App 1 VPC."
   type        = bool
   default     = true
+  nullable    = false
 }
 
 # CGN and PUPI subnets for App 2 VPC
@@ -76,129 +83,67 @@ variable "enable_prod_app2_cgn" {
   description = "Enable CGN subnets for App 2 VPC."
   type        = bool
   default     = true
+  nullable    = false
 }
 
 variable "enable_prod_app2_pupi" {
   description = "Enable PUPI subnets for App 2 VPC."
   type        = bool
   default     = true
+  nullable    = false
 }
 
 # Base subnets for on-prem VPC
 variable "on_prem_base_subnets" {
-  description = "A list of base subnets for the on-prem VPC."
+  description = "A list of base subnets for the on-prem VPC. When null, defaults are generated from var.regions (192.168.0.0/24-192.168.3.0/24)."
   type = list(object({
     subnet_name   = string
     subnet_ip     = string
     subnet_region = string
+    purpose       = optional(string)
+    role          = optional(string)
   }))
-  default = [
-    {
-      subnet_name   = "snet-onprem-p-use4-client"
-      subnet_ip     = "192.168.0.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-onprem-p-use4-web"
-      subnet_ip     = "192.168.1.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-onprem-p-usw1-client"
-      subnet_ip     = "192.168.2.0/24"
-      subnet_region = "us-west1"
-    },
-    {
-      subnet_name   = "snet-onprem-p-usw1-web"
-      subnet_ip     = "192.168.3.0/24"
-      subnet_region = "us-west1"
-    }
-  ]
+  default = null
 
   validation {
-    condition     = alltrue([for s in var.on_prem_base_subnets : can(cidrhost(s.subnet_ip, 0))])
-    error_message = "All subnet_ip values in on_prem_base_subnets must be valid IPv4 CIDR blocks."
+    condition = var.on_prem_base_subnets == null ? true : alltrue([
+      for s in var.on_prem_base_subnets : (
+        can(cidrnetmask(s.subnet_ip))
+        && try(cidrsubnet(s.subnet_ip, 0, 0) == s.subnet_ip, false)
+        && try(tonumber(split("/", s.subnet_ip)[1]) >= 4 && tonumber(split("/", s.subnet_ip)[1]) <= 29, false)
+      )
+    ])
+    error_message = "All subnet_ip values in on_prem_base_subnets must be valid canonical IPv4 CIDR blocks with prefix length between /4 and /29."
   }
 }
 
 # CGN subnets for on-prem VPC, only created if enable_on_prem_cgn is true
 variable "on_prem_cgn_subnets" {
-  description = "A list of CGN subnets for the on-prem VPC."
+  description = "A list of CGN subnets for the on-prem VPC. When null, defaults are generated from var.regions (100.64.0.0/24-100.64.3.0/24)."
   type = list(object({
     subnet_name   = string
     subnet_ip     = string
     subnet_region = string
+    purpose       = optional(string)
+    role          = optional(string)
   }))
-  default = [
-    {
-      subnet_name   = "snet-onprem-p-use4-cgn-client"
-      subnet_ip     = "100.64.0.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-onprem-p-use4-cgn-web"
-      subnet_ip     = "100.64.1.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-onprem-p-usw1-cgn-client"
-      subnet_ip     = "100.64.2.0/24"
-      subnet_region = "us-west1"
-    },
-    {
-      subnet_name   = "snet-onprem-p-usw1-cgn-web"
-      subnet_ip     = "100.64.3.0/24"
-      subnet_region = "us-west1"
-    }
-  ]
+  default = null
 
   validation {
-    condition     = alltrue([for s in var.on_prem_cgn_subnets : can(cidrhost(s.subnet_ip, 0))])
-    error_message = "All subnet_ip values in on_prem_cgn_subnets must be valid IPv4 CIDR blocks."
+    condition = var.on_prem_cgn_subnets == null ? true : alltrue([
+      for s in var.on_prem_cgn_subnets : (
+        can(cidrnetmask(s.subnet_ip))
+        && try(cidrsubnet(s.subnet_ip, 0, 0) == s.subnet_ip, false)
+        && try(tonumber(split("/", s.subnet_ip)[1]) >= 4 && tonumber(split("/", s.subnet_ip)[1]) <= 29, false)
+      )
+    ])
+    error_message = "All subnet_ip values in on_prem_cgn_subnets must be valid canonical IPv4 CIDR blocks with prefix length between /4 and /29."
   }
 }
 
 # PUPI subnets for on-prem VPC, only created if enable_on_prem_pupi is true
 variable "on_prem_pupi_subnets" {
-  description = "A list of PUPI subnets for the on-prem VPC."
-  type = list(object({
-    subnet_name   = string
-    subnet_ip     = string
-    subnet_region = string
-  }))
-  default = [
-    {
-      subnet_name   = "snet-onprem-p-use4-pupi-client"
-      subnet_ip     = "1.2.0.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-onprem-p-use4-pupi-web"
-      subnet_ip     = "1.2.1.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-onprem-p-usw1-pupi-client"
-      subnet_ip     = "1.2.2.0/24"
-      subnet_region = "us-west1"
-    },
-    {
-      subnet_name   = "snet-onprem-p-usw1-pupi-web"
-      subnet_ip     = "1.2.3.0/24"
-      subnet_region = "us-west1"
-    }
-  ]
-
-  validation {
-    condition     = alltrue([for s in var.on_prem_pupi_subnets : can(cidrhost(s.subnet_ip, 0))])
-    error_message = "All subnet_ip values in on_prem_pupi_subnets must be valid IPv4 CIDR blocks."
-  }
-}
-
-
-# Subnets for production transit VPC
-variable "prod_transit_vpc_subnets" {
-  description = "A list of subnets for the production transit VPC."
+  description = "A list of PUPI subnets for the on-prem VPC. When null, defaults are generated from var.regions (1.2.0.0/24-1.2.3.0/24)."
   type = list(object({
     subnet_name   = string
     subnet_ip     = string
@@ -206,54 +151,47 @@ variable "prod_transit_vpc_subnets" {
     purpose       = optional(string)
     role          = optional(string)
   }))
-  default = [
-    {
-      subnet_name   = "snet-transit-p-use4-std"
-      subnet_ip     = "10.10.0.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-transit-p-use4-r-proxy"
-      subnet_ip     = "172.16.0.0/24"
-      subnet_region = "us-east4"
-      purpose       = "REGIONAL_MANAGED_PROXY"
-      role          = "ACTIVE"
-    },
-    {
-      subnet_name   = "snet-transit-p-use4-psc-nat"
-      subnet_ip     = "172.16.1.0/24"
-      subnet_region = "us-east4"
-      purpose       = "PRIVATE_SERVICE_CONNECT"
-    },
-    {
-      subnet_name   = "snet-transit-p-usw1-std"
-      subnet_ip     = "10.10.1.0/24"
-      subnet_region = "us-west1"
-    },
-    {
-      subnet_name   = "snet-transit-p-usw1-r-proxy"
-      subnet_ip     = "172.16.2.0/24"
-      subnet_region = "us-west1"
-      purpose       = "REGIONAL_MANAGED_PROXY"
-      role          = "ACTIVE"
-    },
-    {
-      subnet_name   = "snet-transit-p-usw1-psc-nat"
-      subnet_ip     = "172.16.3.0/24"
-      subnet_region = "us-west1"
-      purpose       = "PRIVATE_SERVICE_CONNECT"
-    }
-  ]
+  default = null
 
   validation {
-    condition     = alltrue([for s in var.prod_transit_vpc_subnets : can(cidrhost(s.subnet_ip, 0))])
-    error_message = "All subnet_ip values in prod_transit_vpc_subnets must be valid IPv4 CIDR blocks."
+    condition = var.on_prem_pupi_subnets == null ? true : alltrue([
+      for s in var.on_prem_pupi_subnets : (
+        can(cidrnetmask(s.subnet_ip))
+        && try(cidrsubnet(s.subnet_ip, 0, 0) == s.subnet_ip, false)
+        && try(tonumber(split("/", s.subnet_ip)[1]) >= 4 && tonumber(split("/", s.subnet_ip)[1]) <= 29, false)
+      )
+    ])
+    error_message = "All subnet_ip values in on_prem_pupi_subnets must be valid canonical IPv4 CIDR blocks with prefix length between /4 and /29."
+  }
+}
+
+# Subnets for production transit VPC
+variable "prod_transit_vpc_subnets" {
+  description = "A list of subnets for the production transit VPC. When null, defaults are generated from var.regions (10.10.0.0/24-10.10.1.0/24 and 172.16.0.0/24-172.16.3.0/24)."
+  type = list(object({
+    subnet_name   = string
+    subnet_ip     = string
+    subnet_region = string
+    purpose       = optional(string)
+    role          = optional(string)
+  }))
+  default = null
+
+  validation {
+    condition = var.prod_transit_vpc_subnets == null ? true : alltrue([
+      for s in var.prod_transit_vpc_subnets : (
+        can(cidrnetmask(s.subnet_ip))
+        && try(cidrsubnet(s.subnet_ip, 0, 0) == s.subnet_ip, false)
+        && try(tonumber(split("/", s.subnet_ip)[1]) >= 4 && tonumber(split("/", s.subnet_ip)[1]) <= 29, false)
+      )
+    ])
+    error_message = "All subnet_ip values in prod_transit_vpc_subnets must be valid canonical IPv4 CIDR blocks with prefix length between /4 and /29."
   }
 }
 
 # Subnets for production services VPC
 variable "prod_services_vpc_subnets" {
-  description = "A list of subnets for the production services VPC."
+  description = "A list of subnets for the production services VPC. When null, defaults are generated from var.regions (10.11.0.0/24-10.11.1.0/24)."
   type = list(object({
     subnet_name   = string
     subnet_ip     = string
@@ -261,149 +199,23 @@ variable "prod_services_vpc_subnets" {
     purpose       = optional(string)
     role          = optional(string)
   }))
-  default = [
-    {
-      subnet_name   = "snet-services-p-use4-std"
-      subnet_ip     = "10.11.0.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-services-p-usw1-std"
-      subnet_ip     = "10.11.1.0/24"
-      subnet_region = "us-west1"
-    }
-  ]
+  default = null
 
   validation {
-    condition     = alltrue([for s in var.prod_services_vpc_subnets : can(cidrhost(s.subnet_ip, 0))])
-    error_message = "All subnet_ip values in prod_services_vpc_subnets must be valid IPv4 CIDR blocks."
+    condition = var.prod_services_vpc_subnets == null ? true : alltrue([
+      for s in var.prod_services_vpc_subnets : (
+        can(cidrnetmask(s.subnet_ip))
+        && try(cidrsubnet(s.subnet_ip, 0, 0) == s.subnet_ip, false)
+        && try(tonumber(split("/", s.subnet_ip)[1]) >= 4 && tonumber(split("/", s.subnet_ip)[1]) <= 29, false)
+      )
+    ])
+    error_message = "All subnet_ip values in prod_services_vpc_subnets must be valid canonical IPv4 CIDR blocks with prefix length between /4 and /29."
   }
 }
 
 # Subnets for production App 1 VPC
 variable "prod_app1_base_subnets" {
-  description = "A list of base subnets for the production App 1 VPC."
-  type = list(object({
-    subnet_name   = string
-    subnet_ip     = string
-    subnet_region = string
-  }))
-  default = [
-    {
-      subnet_name   = "snet-app1-p-use4-client"
-      subnet_ip     = "10.12.0.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-app1-p-use4-web"
-      subnet_ip     = "10.12.1.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-app1-p-use4-psc-ep"
-      subnet_ip     = "10.12.2.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-app1-p-usw1-client"
-      subnet_ip     = "10.12.3.0/24"
-      subnet_region = "us-west1"
-    },
-    {
-      subnet_name   = "snet-app1-p-usw1-web"
-      subnet_ip     = "10.12.4.0/24"
-      subnet_region = "us-west1"
-    },
-    {
-      subnet_name   = "snet-app1-p-usw1-psc-ep"
-      subnet_ip     = "10.12.5.0/24"
-      subnet_region = "us-west1"
-    }
-  ]
-
-  validation {
-    condition     = alltrue([for s in var.prod_app1_base_subnets : can(cidrhost(s.subnet_ip, 0))])
-    error_message = "All subnet_ip values in prod_app1_base_subnets must be valid IPv4 CIDR blocks."
-  }
-}
-
-# CGN subnets for production App 1 VPC, only created if enable_prod_app1_cgn is true
-variable "prod_app1_cgn_subnets" {
-  description = "A list of CGN subnets for the production App 1 VPC."
-  type = list(object({
-    subnet_name   = string
-    subnet_ip     = string
-    subnet_region = string
-  }))
-  default = [
-    {
-      subnet_name   = "snet-app1-p-use4-cgn-client"
-      subnet_ip     = "100.64.4.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-app1-p-use4-cgn-web"
-      subnet_ip     = "100.64.5.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-app1-p-usw1-cgn-client"
-      subnet_ip     = "100.64.6.0/24"
-      subnet_region = "us-west1"
-    },
-    {
-      subnet_name   = "snet-app1-p-usw1-cgn-web"
-      subnet_ip     = "100.64.7.0/24"
-      subnet_region = "us-west1"
-    }
-  ]
-
-  validation {
-    condition     = alltrue([for s in var.prod_app1_cgn_subnets : can(cidrhost(s.subnet_ip, 0))])
-    error_message = "All subnet_ip values in prod_app1_cgn_subnets must be valid IPv4 CIDR blocks."
-  }
-}
-
-# PUPI subnets for production App 1 VPC, only created if enable_prod_app1_pupi is true
-variable "prod_app1_pupi_subnets" {
-  description = "A list of PUPI subnets for the production App 1 VPC."
-  type = list(object({
-    subnet_name   = string
-    subnet_ip     = string
-    subnet_region = string
-  }))
-  default = [
-    {
-      subnet_name   = "snet-app1-p-use4-pupi-client"
-      subnet_ip     = "1.2.4.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-app1-p-use4-pupi-web"
-      subnet_ip     = "1.2.5.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-app1-p-usw1-pupi-client"
-      subnet_ip     = "1.2.6.0/24"
-      subnet_region = "us-west1"
-    },
-    {
-      subnet_name   = "snet-app1-p-usw1-pupi-web"
-      subnet_ip     = "1.2.7.0/24"
-      subnet_region = "us-west1"
-    }
-  ]
-
-  validation {
-    condition     = alltrue([for s in var.prod_app1_pupi_subnets : can(cidrhost(s.subnet_ip, 0))])
-    error_message = "All subnet_ip values in prod_app1_pupi_subnets must be valid IPv4 CIDR blocks."
-  }
-}
-
-# Subnets for production App 2 VPC
-variable "prod_app2_base_subnets" {
-  description = "A list of base subnets for the production App 2 VPC."
+  description = "A list of base subnets for the production App 1 VPC. When null, defaults are generated from var.regions (10.12.0.0/24-10.12.5.0/24)."
   type = list(object({
     subnet_name   = string
     subnet_ip     = string
@@ -411,169 +223,188 @@ variable "prod_app2_base_subnets" {
     purpose       = optional(string)
     role          = optional(string)
   }))
-  default = [
-    {
-      subnet_name   = "snet-app2-p-use4-client"
-      subnet_ip     = "10.13.0.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-app2-p-use4-web"
-      subnet_ip     = "10.13.1.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-app2-p-use4-psc-ep"
-      subnet_ip     = "10.13.2.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-app2-p-use4-r-proxy"
-      subnet_ip     = "172.17.0.0/24"
-      subnet_region = "us-east4"
-      purpose       = "REGIONAL_MANAGED_PROXY"
-      role          = "ACTIVE"
-    },
-    {
-      subnet_name   = "snet-app2-p-usw1-client"
-      subnet_ip     = "10.13.3.0/24"
-      subnet_region = "us-west1"
-    },
-    {
-      subnet_name   = "snet-app2-p-usw1-web"
-      subnet_ip     = "10.13.4.0/24"
-      subnet_region = "us-west1"
-    },
-    {
-      subnet_name   = "snet-app2-p-usw1-psc-ep"
-      subnet_ip     = "10.13.5.0/24"
-      subnet_region = "us-west1"
-    },
-    {
-      subnet_name   = "snet-app2-p-usw1-r-proxy"
-      subnet_ip     = "172.17.1.0/24"
-      subnet_region = "us-west1"
-      purpose       = "REGIONAL_MANAGED_PROXY"
-      role          = "ACTIVE"
-    }
-  ]
+  default = null
 
   validation {
-    condition     = alltrue([for s in var.prod_app2_base_subnets : can(cidrhost(s.subnet_ip, 0))])
-    error_message = "All subnet_ip values in prod_app2_base_subnets must be valid IPv4 CIDR blocks."
+    condition = var.prod_app1_base_subnets == null ? true : alltrue([
+      for s in var.prod_app1_base_subnets : (
+        can(cidrnetmask(s.subnet_ip))
+        && try(cidrsubnet(s.subnet_ip, 0, 0) == s.subnet_ip, false)
+        && try(tonumber(split("/", s.subnet_ip)[1]) >= 4 && tonumber(split("/", s.subnet_ip)[1]) <= 29, false)
+      )
+    ])
+    error_message = "All subnet_ip values in prod_app1_base_subnets must be valid canonical IPv4 CIDR blocks with prefix length between /4 and /29."
+  }
+}
+
+# CGN subnets for production App 1 VPC, only created if enable_prod_app1_cgn is true
+variable "prod_app1_cgn_subnets" {
+  description = "A list of CGN subnets for the production App 1 VPC. When null, defaults are generated from var.regions (100.64.4.0/24-100.64.7.0/24)."
+  type = list(object({
+    subnet_name   = string
+    subnet_ip     = string
+    subnet_region = string
+    purpose       = optional(string)
+    role          = optional(string)
+  }))
+  default = null
+
+  validation {
+    condition = var.prod_app1_cgn_subnets == null ? true : alltrue([
+      for s in var.prod_app1_cgn_subnets : (
+        can(cidrnetmask(s.subnet_ip))
+        && try(cidrsubnet(s.subnet_ip, 0, 0) == s.subnet_ip, false)
+        && try(tonumber(split("/", s.subnet_ip)[1]) >= 4 && tonumber(split("/", s.subnet_ip)[1]) <= 29, false)
+      )
+    ])
+    error_message = "All subnet_ip values in prod_app1_cgn_subnets must be valid canonical IPv4 CIDR blocks with prefix length between /4 and /29."
+  }
+}
+
+# PUPI subnets for production App 1 VPC, only created if enable_prod_app1_pupi is true
+variable "prod_app1_pupi_subnets" {
+  description = "A list of PUPI subnets for the production App 1 VPC. When null, defaults are generated from var.regions (1.2.4.0/24-1.2.7.0/24)."
+  type = list(object({
+    subnet_name   = string
+    subnet_ip     = string
+    subnet_region = string
+    purpose       = optional(string)
+    role          = optional(string)
+  }))
+  default = null
+
+  validation {
+    condition = var.prod_app1_pupi_subnets == null ? true : alltrue([
+      for s in var.prod_app1_pupi_subnets : (
+        can(cidrnetmask(s.subnet_ip))
+        && try(cidrsubnet(s.subnet_ip, 0, 0) == s.subnet_ip, false)
+        && try(tonumber(split("/", s.subnet_ip)[1]) >= 4 && tonumber(split("/", s.subnet_ip)[1]) <= 29, false)
+      )
+    ])
+    error_message = "All subnet_ip values in prod_app1_pupi_subnets must be valid canonical IPv4 CIDR blocks with prefix length between /4 and /29."
+  }
+}
+
+# Subnets for production App 2 VPC
+variable "prod_app2_base_subnets" {
+  description = "A list of base subnets for the production App 2 VPC. When null, defaults are generated from var.regions (10.13.0.0/24-10.13.5.0/24 and 172.17.0.0/24-172.17.1.0/24)."
+  type = list(object({
+    subnet_name   = string
+    subnet_ip     = string
+    subnet_region = string
+    purpose       = optional(string)
+    role          = optional(string)
+  }))
+  default = null
+
+  validation {
+    condition = var.prod_app2_base_subnets == null ? true : alltrue([
+      for s in var.prod_app2_base_subnets : (
+        can(cidrnetmask(s.subnet_ip))
+        && try(cidrsubnet(s.subnet_ip, 0, 0) == s.subnet_ip, false)
+        && try(tonumber(split("/", s.subnet_ip)[1]) >= 4 && tonumber(split("/", s.subnet_ip)[1]) <= 29, false)
+      )
+    ])
+    error_message = "All subnet_ip values in prod_app2_base_subnets must be valid canonical IPv4 CIDR blocks with prefix length between /4 and /29."
   }
 }
 
 # CGN subnets for production App 2 VPC, only created if enable_prod_app2_cgn is true
 variable "prod_app2_cgn_subnets" {
-  description = "A list of CGN subnets for the production App 2 VPC."
+  description = "A list of CGN subnets for the production App 2 VPC. When null, defaults are generated from var.regions (100.64.8.0/24-100.64.11.0/24)."
   type = list(object({
     subnet_name   = string
     subnet_ip     = string
     subnet_region = string
+    purpose       = optional(string)
+    role          = optional(string)
   }))
-  default = [
-    {
-      subnet_name   = "snet-app2-p-use4-cgn-client"
-      subnet_ip     = "100.64.8.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-app2-p-use4-cgn-web"
-      subnet_ip     = "100.64.9.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-app2-p-usw1-cgn-client"
-      subnet_ip     = "100.64.10.0/24"
-      subnet_region = "us-west1"
-    },
-    {
-      subnet_name   = "snet-app2-p-usw1-cgn-web"
-      subnet_ip     = "100.64.11.0/24"
-      subnet_region = "us-west1"
-    }
-  ]
+  default = null
 
   validation {
-    condition     = alltrue([for s in var.prod_app2_cgn_subnets : can(cidrhost(s.subnet_ip, 0))])
-    error_message = "All subnet_ip values in prod_app2_cgn_subnets must be valid IPv4 CIDR blocks."
+    condition = var.prod_app2_cgn_subnets == null ? true : alltrue([
+      for s in var.prod_app2_cgn_subnets : (
+        can(cidrnetmask(s.subnet_ip))
+        && try(cidrsubnet(s.subnet_ip, 0, 0) == s.subnet_ip, false)
+        && try(tonumber(split("/", s.subnet_ip)[1]) >= 4 && tonumber(split("/", s.subnet_ip)[1]) <= 29, false)
+      )
+    ])
+    error_message = "All subnet_ip values in prod_app2_cgn_subnets must be valid canonical IPv4 CIDR blocks with prefix length between /4 and /29."
   }
 }
 
 # PUPI subnets for production App 2 VPC, only created if enable_prod_app2_pupi is true
 variable "prod_app2_pupi_subnets" {
-  description = "A list of PUPI subnets for the production App 2 VPC."
+  description = "A list of PUPI subnets for the production App 2 VPC. When null, defaults are generated from var.regions (1.2.8.0/24-1.2.11.0/24)."
   type = list(object({
     subnet_name   = string
     subnet_ip     = string
     subnet_region = string
+    purpose       = optional(string)
+    role          = optional(string)
   }))
-  default = [
-    {
-      subnet_name   = "snet-app2-p-use4-pupi-client"
-      subnet_ip     = "1.2.8.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-app2-p-use4-pupi-web"
-      subnet_ip     = "1.2.9.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-app2-p-usw1-pupi-client"
-      subnet_ip     = "1.2.10.0/24"
-      subnet_region = "us-west1"
-    },
-    {
-      subnet_name   = "snet-app2-p-usw1-pupi-web"
-      subnet_ip     = "1.2.11.0/24"
-      subnet_region = "us-west1"
-    }
-  ]
+  default = null
 
   validation {
-    condition     = alltrue([for s in var.prod_app2_pupi_subnets : can(cidrhost(s.subnet_ip, 0))])
-    error_message = "All subnet_ip values in prod_app2_pupi_subnets must be valid IPv4 CIDR blocks."
+    condition = var.prod_app2_pupi_subnets == null ? true : alltrue([
+      for s in var.prod_app2_pupi_subnets : (
+        can(cidrnetmask(s.subnet_ip))
+        && try(cidrsubnet(s.subnet_ip, 0, 0) == s.subnet_ip, false)
+        && try(tonumber(split("/", s.subnet_ip)[1]) >= 4 && tonumber(split("/", s.subnet_ip)[1]) <= 29, false)
+      )
+    ])
+    error_message = "All subnet_ip values in prod_app2_pupi_subnets must be valid canonical IPv4 CIDR blocks with prefix length between /4 and /29."
   }
 }
 
 # Subnets for production App 3 VPC
 variable "prod_app3_base_subnets" {
-  description = "A list of base subnets for the production App 3 VPC."
+  description = "A list of base subnets for the production App 3 VPC. When null, defaults are generated from var.regions (10.14.0.0/24-10.14.1.0/24)."
   type = list(object({
     subnet_name   = string
     subnet_ip     = string
     subnet_region = string
+    purpose       = optional(string)
+    role          = optional(string)
   }))
-  default = [
-    {
-      subnet_name   = "snet-app3-p-use4-std"
-      subnet_ip     = "10.14.0.0/24"
-      subnet_region = "us-east4"
-    },
-    {
-      subnet_name   = "snet-app3-p-usw1-std"
-      subnet_ip     = "10.14.1.0/24"
-      subnet_region = "us-west1"
-    }
-  ]
+  default = null
 
   validation {
-    condition     = alltrue([for s in var.prod_app3_base_subnets : can(cidrhost(s.subnet_ip, 0))])
-    error_message = "All subnet_ip values in prod_app3_base_subnets must be valid IPv4 CIDR blocks."
+    condition = var.prod_app3_base_subnets == null ? true : alltrue([
+      for s in var.prod_app3_base_subnets : (
+        can(cidrnetmask(s.subnet_ip))
+        && try(cidrsubnet(s.subnet_ip, 0, 0) == s.subnet_ip, false)
+        && try(tonumber(split("/", s.subnet_ip)[1]) >= 4 && tonumber(split("/", s.subnet_ip)[1]) <= 29, false)
+      )
+    ])
+    error_message = "All subnet_ip values in prod_app3_base_subnets must be valid canonical IPv4 CIDR blocks with prefix length between /4 and /29."
   }
 }
 
 variable "regions" {
-  description = "Primary and secondary regions for lab deployment."
+  description = "Primary and secondary regions for lab deployment, with optional short naming slugs (1-7 chars; defaults to standard GCP short codes such as use4, usw1, usc1, euw1, or reg1/reg2 if unrecognized)."
   type = object({
-    primary   = string
-    secondary = string
+    primary         = string
+    secondary       = string
+    primary_short   = optional(string)
+    secondary_short = optional(string)
   })
   default = {
     primary   = "us-east4"
     secondary = "us-west1"
+  }
+  nullable = false
+
+  validation {
+    condition = (
+      try(trimspace(var.regions.primary) != "", false)
+      && try(trimspace(var.regions.secondary) != "", false)
+      && try(var.regions.primary != var.regions.secondary, false)
+      && (var.regions.primary_short == null ? true : can(regex("^[a-z0-9]([a-z0-9-]{0,5}[a-z0-9])?$", var.regions.primary_short)))
+      && (var.regions.secondary_short == null ? true : can(regex("^[a-z0-9]([a-z0-9-]{0,5}[a-z0-9])?$", var.regions.secondary_short)))
+      && (var.regions.primary_short != null && var.regions.secondary_short != null ? var.regions.primary_short != var.regions.secondary_short : true)
+    )
+    error_message = "regions.primary and regions.secondary must be distinct non-empty region names, and optional primary_short/secondary_short slugs must be distinct, 1-7 characters long, and use only lowercase letters, digits, and internal hyphens (to keep HA VPN tunnel/BGP peer names within 63 characters)."
   }
 }
 
@@ -581,10 +412,11 @@ variable "vpc_mtu" {
   description = "Maximum Transmission Unit (MTU) in bytes for all provisioned VPC networks."
   type        = number
   default     = 1500
+  nullable    = false
 
   validation {
-    condition     = var.vpc_mtu >= 1300 && var.vpc_mtu <= 8896
-    error_message = "vpc_mtu must be between 1300 and 8896 bytes."
+    condition     = var.vpc_mtu >= 1300 && var.vpc_mtu <= 8896 && floor(var.vpc_mtu) == var.vpc_mtu
+    error_message = "vpc_mtu must be an integer between 1300 and 8896 bytes."
   }
 }
 
@@ -592,18 +424,21 @@ variable "deletion_protection" {
   description = "Whether to enable deletion protection on service projects."
   type        = bool
   default     = false
+  nullable    = false
 }
 
 variable "enable_ncc" {
   description = "Whether to provision the Network Connectivity Center (NCC) hub and spokes. Cannot be true at the same time as enable_vpc_peering."
   type        = bool
   default     = false
+  nullable    = false
 }
 
 variable "enable_vpc_peering" {
   description = "Whether to provision VPC Network Peering between the production transit VPC and application VPCs. Cannot be true at the same time as enable_ncc."
   type        = bool
   default     = false
+  nullable    = false
 
   validation {
     condition     = !(var.enable_ncc && var.enable_vpc_peering)

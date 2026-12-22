@@ -20,12 +20,12 @@ output "on_prem_project_id" {
 }
 
 output "prod_project_ids" {
-  description = "A map of production project names to their IDs."
+  description = "Map of production project roles to their project IDs."
   value       = module.foundation.prod_project_ids
 }
 
 output "dev_project_ids" {
-  description = "A map of development project names to their IDs."
+  description = "Map of development project roles to their project IDs."
   value       = module.foundation.dev_project_ids
 }
 
@@ -50,6 +50,6 @@ output "dev_level3_folder_ids" {
 }
 
 output "org_policy_reset_command" {
-  description = "Run this gcloud command to reset compute.restrictVpnPeerIPs on the base folder when deploying with user credentials."
+  description = "Run this gcloud command to reset compute.restrictVpnPeerIPs on the base folder when deploying with user credentials. Append --impersonate-service-account=<SA_EMAIL> when deploying via Service Account impersonation."
   value       = module.foundation.org_policy_reset_command
 }

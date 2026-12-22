@@ -47,7 +47,7 @@ crash.log
 credentials.json
 
 # Temporary plan artifacts
-**/tfplan
+**/tfplan*
 **/plan.json
 
 # Ignore copied lab directories under examples/ while keeping the examples/ncc and examples/vpc-peering templates tracked
